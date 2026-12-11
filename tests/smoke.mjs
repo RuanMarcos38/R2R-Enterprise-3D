@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,3 +51,61 @@ try{
  console.log('PASS: troca autenticada, revogação de sessão e gravação da credencial.');
  console.log('PASS: health, autenticação, 24 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
 }finally{child.kill('SIGTERM');fs.rmSync(folder,{recursive:true,force:true});}
+
+// Exercise the dispatcher in isolation without calling production workflows.
+const dispatchFolder=fs.mkdtempSync(path.join(os.tmpdir(),'r2r-3d-dispatch-'));
+const received=[];
+const testToken='somente-ci-token-webhook';
+const webhook=createServer(async(req,res)=>{
+ if(req.method!=='POST'||req.headers['x-r2r-token']!==testToken){res.writeHead(401).end();return;}
+ let raw='';for await(const chunk of req)raw+=chunk;
+ const job=JSON.parse(raw);
+ received.push(job);
+ res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+  ok:true,status:'completed',taskId:job.title==='QA retorno divergente'?'outro-id':job.id,
+  executionId:'qa-'+received.length,evidence:'Processamento da tarefa confirmado no teste isolado.'
+ }));
+});
+webhook.listen(0,'127.0.0.1');
+await once(webhook,'listening');
+const dispatchPort=port+1;
+const dispatchChild=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(dispatchPort),DATA_DIR:dispatchFolder,APP_PASSWORD:'senha-teste-somente-ci',N8N_WEBHOOK_URL:'http://127.0.0.1:'+webhook.address().port+'/webhook',N8N_WEBHOOK_TOKEN:testToken},stdio:'ignore'});
+let dispatchAuth='';
+async function dispatchCall(route,method='GET',body){
+ const response=await fetch('http://127.0.0.1:'+dispatchPort+'/api'+route,{method,headers:{'content-type':'application/json',...(dispatchAuth?{authorization:'Bearer '+dispatchAuth}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ return {status:response.status,data:await response.json()};
+}
+try{
+ let ready=false;
+ for(let i=0;i<35;i++){try{if((await dispatchCall('/health')).data.ok){ready=true;break;}}catch{}await pause(200);}
+ assert(ready,'Backend de teste do webhook não iniciou');
+ const login=await dispatchCall('/login','POST',{password:'senha-teste-somente-ci'});
+ assert.equal(login.status,200);
+ dispatchAuth=login.data.token;
+ const {agents}= (await dispatchCall('/state')).data;
+ assert.equal(new Set(agents.map(agent=>agent.id)).size,24);
+ for(const agent of agents){
+  const title='QA delegação para '+agent.name;
+  const wrongCompany=agents.find(other=>other.company!==agent.company).company;
+  assert.equal((await dispatchCall('/tasks','POST',{title,company:wrongCompany,agentId:agent.id})).status,400);
+  const task=await dispatchCall('/tasks','POST',{title,company:agent.company,agentId:agent.id});
+  assert.equal(task.status,201,agent.name);
+  const result=await dispatchCall('/tasks/'+task.data.id+'/dispatch','POST',{});
+  assert.equal(result.status,200,agent.name);
+  assert.equal(result.data.status,'completed',agent.name);
+  assert.match(result.data.result,/Execução n8n qa-/);
+  assert.equal(received.at(-1).agent.id,agent.id);
+  assert.equal(received.at(-1).company,agent.company);
+  assert.equal((await dispatchCall('/tasks/'+task.data.id+'/dispatch','POST',{})).status,409);
+ }
+ const invalid=await dispatchCall('/tasks','POST',{title:'QA retorno divergente',company:agents[0].company,agentId:agents[0].id});
+ assert.equal((await dispatchCall('/tasks/'+invalid.data.id+'/dispatch','POST',{})).data.status,'submitted');
+ const snapshot=JSON.parse(fs.readFileSync(path.join(dispatchFolder,'data.json'),'utf8'));
+ assert.equal(snapshot.tasks.filter(task=>task.status==='completed').length,24);
+ assert.equal(received.length,25);
+ console.log('PASS: 24 delegações, setor correto, retorno autenticado, conclusão persistida e rejeição de reenvio e resultado divergente.');
+}finally{
+ dispatchChild.kill('SIGTERM');
+ webhook.close();
+ fs.rmSync(dispatchFolder,{recursive:true,force:true});
+}
