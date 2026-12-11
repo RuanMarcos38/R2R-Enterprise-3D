@@ -66,9 +66,19 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  try{
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),15000);
- let response;
- try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{'x-r2r-token':process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal});}finally{clearTimeout(timer)}
+ let response, outcome;
+ try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{'x-r2r-token':process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
+ if(response.ok && process.env.N8N_WEBHOOK_TOKEN && response.headers.get('content-type')?.includes('application/json')){
+  try{outcome=await response.json();}catch(error){if(controller.signal.aborted)throw error;}
+ }
+ }finally{clearTimeout(timer)}
  if(!response.ok)throw Error('n8n respondeu HTTP '+response.status);
+ if(outcome?.ok===true && outcome.status==='completed' && outcome.taskId===task.id && /^[a-zA-Z0-9_-]{1,64}$/.test(String(outcome.executionId??'')) && typeof outcome.evidence==='string' && outcome.evidence.trim().length>=10){
+  task.status='completed';
+  task.result=('Execução n8n '+outcome.executionId+': '+outcome.evidence.trim()).slice(0,1200);
+  log('task_completed','Conclusão registrada pelo n8n: '+task.title);
+  return res.json(task);
+ }
  task.status='submitted';task.result='Webhook aceito, mas execução externa ainda não comprovada';
  log('task_submitted','n8n confirmou recebimento da tarefa: '+task.title);res.json(task);
  }catch(e){task.status='failed';task.result=String(e.message).slice(0,250);log('task_failed','Erro no envio da tarefa: '+task.title);res.status(502).json({error:'Falha no webhook: '+task.result});}
