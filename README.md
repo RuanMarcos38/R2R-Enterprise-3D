@@ -31,3 +31,8 @@ O repositório foi encontrado como **público**. Não salve chaves ou dados pess
 
 ## Operações existentes
 Este código não altera os outros contêineres do servidor (n8n, Evolution API, CRM, PostgreSQL). Integração acontece somente por webhook configurado manualmente, com aprovação dos serviços externos antes de uso.
+
+## Rotinas operacionais por agente
+Em Tarefas e execução, ative **Rotinas diárias**. A configuração é persistida no volume. O servidor verifica a cada minuto, usando o dia de São Paulo, e gera uma tarefa por função por dia, sem acumular tarefas automáticas abertas. Cada função tem missão e KPI; os KPIs são objetivos de medição, não valores financeiros medidos. Pausar impede novas gerações e novos despachos automáticos, mas não cancela um envio já iniciado.
+
+Por padrão, as rotinas ficam na fila para revisão. Para habilitar envio automático de análises, configure **R2R_AUTO_ANALYSIS=true**, **N8N_WEBHOOK_URL** e **N8N_WEBHOOK_TOKEN** no EasyPanel, usando exclusivamente um fluxo dedicado de análise interna, com credenciais de leitura e sem ferramentas de envio, cobrança, publicação, alteração de orçamento, agendamento ou escrita externa. O servidor envia uma rotina por minuto no máximo, com routine.key, scope=analysis_only, kpi e externalWrites=false. O n8n deve validar o token e impor essas restrições independentemente do texto da tarefa, usar o ID como chave de idempotência, isolar dados por empresa e devolver evidência verificável. Um envio aceito não significa conclusão. Erros não são reenviados automaticamente no mesmo dia. Não habilite a variável antes de validar o fluxo real. A IA, os dados de negócio e as integrações externas continuam dependentes do n8n e das respectivas credenciais.

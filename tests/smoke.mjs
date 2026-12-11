@@ -48,6 +48,21 @@ try{
  const passwordFile=path.join(folder,'.app-password');
  assert.equal(fs.readFileSync(passwordFile,'utf8'),rotatedPassword);
  assert.equal(fs.statSync(passwordFile).mode&0o777,0o600);
+ const relogin=await call('/login','POST',{password:rotatedPassword},'');token=relogin.data.token;
+ assert.equal((await call('/routines/settings','POST',{enabled:true},'')).status,401);
+ assert.equal((await call('/routines/settings','POST',{enabled:'true'})).status,400);
+ const enabled=await call('/routines/settings','POST',{enabled:true});
+ assert.equal(enabled.status,200);assert.equal(enabled.data.generated,24);assert.equal(enabled.data.autoAnalysis,false);
+ assert.equal((await call('/routines/settings','POST',{enabled:true})).data.generated,0);
+ const routineState=(await call('/state')).data;
+ assert.equal(routineState.routines.profiles.length,24);
+ assert.equal(routineState.routines.generatedToday,24);
+ assert.equal(routineState.routines.completedToday,0);
+ assert.equal(routineState.tasks.filter(t=>t.routineKey&&t.scope==='analysis_only'&&t.status==='pending').length,24);
+ assert.equal(new Set(routineState.tasks.filter(t=>t.routineKey).map(t=>t.agentId)).size,24);
+ assert.equal((await call('/routines/settings','POST',{enabled:false})).data.enabled,false);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(folder,'data.json'),'utf8')).routinesEnabled,false);
+ console.log('PASS: rotinas autenticadas, 24 perfis, geração sem duplicação, pausa persistente e nenhuma conclusão simulada.');
  console.log('PASS: troca autenticada, revogação de sessão e gravação da credencial.');
  console.log('PASS: health, autenticação, 24 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
 }finally{child.kill('SIGTERM');fs.rmSync(folder,{recursive:true,force:true});}
