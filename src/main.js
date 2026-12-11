@@ -26,7 +26,7 @@ function dashboard(){
  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
  document.getElementById('signout').onclick=()=>{sessionStorage.removeItem('r2r-token');token='';loginScreen()};
  document.getElementById('refresh').onclick=()=>load();
- for(const id of ['taskCompany','fromCompany','toCompany'])document.getElementById(id).innerHTML=companies.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+ for(const id of ['taskCompany','fromCompany','toCompany'])document.getElementById(id).innerHTML=(id==='taskCompany'?[...companies,'Presidência']:companies).map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
  document.getElementById('toCompany').selectedIndex=1;
  document.getElementById('taskCompany').onchange=populateAgents;
  document.getElementById('taskform').onsubmit=submitTask;
@@ -56,7 +56,7 @@ function update(){
  if(engine)engine.status(tasks);
 }
 function populateAgentsPreserve(){const el=document.getElementById('taskAgent'),old=el.value;populateAgents();if([...el.options].some(o=>o.value===old))el.value=old;}
-function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);let active=tasks.find(t=>t.status==='running');let pending=tasks.find(t=>t.status==='pending');document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(active?'Executando':pending?'Tem pendência':'Ocioso')+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{if(a.company!=='Presidência'){document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id)}setView('tasks')};}
+function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);let active=tasks.find(t=>t.status==='running');let pending=tasks.find(t=>t.status==='pending');document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(active?'Executando':pending?'Tem pendência':'Ocioso')+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id);setView('tasks')};}
 function init3d(){
  const mount=document.getElementById('viewport');const scene=new THREE.Scene();scene.background=new THREE.Color('#0b1a29');scene.fog=new THREE.Fog('#0b1a29',36,83);
  const camera=new THREE.PerspectiveCamera(41,1,.1,130);camera.position.set(13,20,32);
