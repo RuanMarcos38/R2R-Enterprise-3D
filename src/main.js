@@ -1,0 +1,98 @@
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import './style.css';
+
+const companies=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento'];
+const colors=['#54b8ff','#edba7b','#ff9bb8'];
+const root=document.getElementById('app');
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token=sessionStorage.getItem('r2r-token')||'',state={agents:[],tasks:[],events:[],messages:[],integrations:{}},selected=1,view='office',engine=null,poll=null;
+async function api(url,method='GET',body=null){
+ const res=await fetch('/api'+url,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok)throw Error(data.error||'HTTP '+res.status);
+ return data;
+}
+function notify(text,bad=false){const el=document.getElementById('notice');if(!el)return;el.textContent=text;el.className='notice '+(bad?'bad':'good');setTimeout(()=>{if(el.textContent===text)el.className='notice hidden'},6500);}
+function loginScreen(){if(poll)clearInterval(poll);if(engine){engine.dispose();engine=null}
+ root.innerHTML='<div class="login"><div class="loginbox"><div class="brandlogo">R<span>2</span>R</div><div class="eyebrow">CENTRO EMPRESARIAL PRIVADO</div><h1>Enterprise <em>3D</em></h1><p>Três empresas. Uma central de comando. Visibilidade operacional real.</p><form id="loginForm"><label>Senha administrativa</label><input name="password" type="password" required autocomplete="current-password" placeholder="Senha definida no EasyPanel"><button type="submit">Acessar centro de comando →</button></form><div id="loginerror"></div><small>Defina APP_PASSWORD no serviço Docker. Não existe senha padrão.</small></div></div>';
+ document.getElementById('loginForm').onsubmit=async e=>{e.preventDefault();const form=new FormData(e.currentTarget);try{const r=await api('/login','POST',{password:form.get('password')});token=r.token;sessionStorage.setItem('r2r-token',token);await load();dashboard();}catch(err){document.getElementById('loginerror').textContent=err.message}};
+}
+async function load(){try{state=await api('/state');if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else notify(e.message,true);}}
+const icon={office:'◈',tasks:'▤',messages:'↔',events:'◷'};
+function dashboard(){
+ root.innerHTML='<div class="shell"><aside class="side"><div class="brand"><div class="brandlogo">R<span>2</span>R</div><div class="brandtext">ENTERPRISE<small>COMMAND CENTER</small></div></div><div class="sidetitle">COMANDO CENTRAL</div><nav id="nav"></nav><div class="sidetitle sectortitle">DIVISÕES</div><div id="companylist"></div><div class="sidebottom"><div class="sidetitle">INTEGRAÇÕES</div><div class="sideentry"><i class="led" id="n8nLed"></i> n8n <span id="n8nTxt"></span></div><div class="sideentry"><i class="led"></i> WhatsApp (não conectado)</div><button id="signout" class="logout">↪ Sair</button></div></aside><main class="content"><header><div><div class="eyebrow">R2R ENTERPRISE / OPERAÇÕES</div><h1>Centro de Comando <span>3D</span></h1><p class="intro">Acompanhe as três empresas em um único ambiente operacional.</p></div><div class="header-right"><span class="online">● Sistema conectado</span><button class="refresh" id="refresh">↻ Atualizar</button></div></header><div class="kpis" id="kpis"></div><div id="notice" class="notice hidden"></div><div id="officeScene" class="page"><div class="layout"><section class="scenebox"><div class="panelhead"><div><div class="eyebrow">VISUALIZAÇÃO INTERATIVA</div><h2>Escritório corporativo</h2></div><span class="tag">AMBIENTE 3D</span></div><div id="viewport"></div><div class="scenefoot"><span>Arraste para girar • scroll para zoom • clique nos funcionários</span><span>Indicadores refletem tarefas registradas</span></div></section><aside class="inspector"><section class="panel" id="selectedAgent"></section><section class="panel" id="recentEvents"></section></aside></div></div><div class="page hidden" id="tasksPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">DELEGAÇÃO CONTROLADA</div><h2>Criar ordem de trabalho</h2><p class="note">As tarefas só são enviadas a sistemas externos depois da sua autorização.</p><form id="taskform"><label>Empresa</label><select id="taskCompany" required></select><label>Funcionário</label><select id="taskAgent" required></select><label>Instrução</label><textarea id="taskTitle" minlength="4" maxlength="250" required placeholder="Ex.: Elaborar estratégia comercial para novos clientes"></textarea><button class="primary" type="submit">＋ Criar tarefa</button></form></section><section class="panel"><div class="panelhead"><h2>Fila de tarefas</h2><span class="tag">DADOS REAIS</span></div><div id="tasksList"></div></section></div></div><div class="page hidden" id="messagesPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">COMUNICAÇÃO INTEREMPRESARIAL</div><h2>Registrar mensagem</h2><p class="note">Mensagens ficam no histórico interno; não disparam WhatsApp ou e-mail.</p><form id="messageform"><label>De</label><select id="fromCompany"></select><label>Para</label><select id="toCompany"></select><label>Mensagem</label><textarea id="messageText" minlength="4" maxlength="500" required placeholder="Descreva a solicitação entre as empresas"></textarea><button class="primary">↗ Registrar comunicação</button></form></section><section class="panel"><h2>Mensagens registradas</h2><div id="messagesList"></div></section></div></div><div class="page hidden" id="eventsPage"><section class="panel"><h2>Histórico auditável</h2><div id="eventsList"></div></section></div><footer>◈ Ações externas exigem configuração e autorização. Este painel não simula conclusões de serviços.</footer></main></div>';
+ document.getElementById('nav').innerHTML=[['office','Escritório 3D'],['tasks','Tarefas e execução'],['messages','Comunicação'],['events','Histórico operacional']].map(([k,t])=>'<button class="navitem '+(view===k?'active':'')+'" data-view="'+k+'"><span>'+icon[k]+'</span>'+t+'</button>').join('');
+ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+ document.getElementById('signout').onclick=()=>{sessionStorage.removeItem('r2r-token');token='';loginScreen()};
+ document.getElementById('refresh').onclick=()=>load();
+ for(const id of ['taskCompany','fromCompany','toCompany'])document.getElementById(id).innerHTML=companies.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+ document.getElementById('toCompany').selectedIndex=1;
+ document.getElementById('taskCompany').onchange=populateAgents;
+ document.getElementById('taskform').onsubmit=submitTask;
+ document.getElementById('messageform').onsubmit=submitMessage;
+ document.getElementById('tasksList').onclick=taskAction;
+ populateAgents();init3d();update();setView(view);
+ if(poll)clearInterval(poll);poll=setInterval(load,8000);
+}
+function populateAgents(){const company=document.getElementById('taskCompany').value;const all=state.agents.filter(a=>a.company===company);document.getElementById('taskAgent').innerHTML=all.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join('');}
+function setView(next){view=next;for(const [key,id] of [['office','officeScene'],['tasks','tasksPage'],['messages','messagesPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
+async function submitTask(e){e.preventDefault();try{await api('/tasks','POST',{company:document.getElementById('taskCompany').value,agentId:Number(document.getElementById('taskAgent').value),title:document.getElementById('taskTitle').value});document.getElementById('taskTitle').value='';notify('Tarefa registrada com sucesso');await load();}catch(e){notify(e.message,true)}}
+async function submitMessage(e){e.preventDefault();try{await api('/messages','POST',{fromCompany:document.getElementById('fromCompany').value,toCompany:document.getElementById('toCompany').value,text:document.getElementById('messageText').value});document.getElementById('messageText').value='';notify('Comunicação registrada');await load();}catch(e){notify(e.message,true)}}
+async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;await api('/tasks/'+id+'/dispatch','POST',{});notify('Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){notify(e.message,true)}}
+function statusText(s){return({pending:'Pendente',running:'Enviando',submitted:'Enviado ao n8n',failed:'Falha',completed:'Concluída'})[s]||s}
+function update(){
+ const agents=state.agents||[],tasks=state.tasks||[],events=state.events||[],messages=state.messages||[];
+ const pending=tasks.filter(t=>t.status==='pending').length,running=tasks.filter(t=>t.status==='running').length,completed=tasks.filter(t=>t.status==='completed').length;
+ document.getElementById('kpis').innerHTML=[['AGENTES CADASTRADOS',agents.length,'24 funções previstas'],['TAREFAS PENDENTES',pending,'Aguardando execução'],['EXECUÇÕES EM ANDAMENTO',running,'Confirmadas pelo backend'],['CONCLUÍDAS',completed,'Com evidência registrada']].map(([label,n,foot])=>'<div class="kpi"><span>'+label+'</span><strong>'+n+'</strong><small>'+foot+'</small></div>').join('');
+ document.getElementById('companylist').innerHTML=companies.map((c,i)=>'<div class="company"><i style="background:'+colors[i]+'"></i>'+esc(c)+'</div>').join('');
+ document.getElementById('n8nTxt').textContent=state.integrations?.n8n?'configurado':'desconectado';
+ document.getElementById('n8nLed').classList.toggle('ok',!!state.integrations?.n8n);
+ renderSelection();populateAgentsPreserve();
+ document.getElementById('recentEvents').innerHTML='<div class="eyebrow">ÚLTIMAS ATIVIDADES</div>'+(events.length?events.slice(0,4).map(ev=>'<div class="log"><i></i><div><p>'+esc(ev.text)+'</p><small>'+new Date(ev.time).toLocaleString('pt-BR')+'</small></div></div>').join(''):'<p class="note">Nenhuma atividade registrada.</p>');
+ document.getElementById('eventsList').innerHTML=events.length?events.map(ev=>'<div class="log"><i></i><div><p>'+esc(ev.text)+'</p><small>'+new Date(ev.time).toLocaleString('pt-BR')+'</small></div></div>').join(''):'<p class="note">Nenhum evento registrado.</p>';
+ document.getElementById('tasksList').innerHTML=tasks.length?tasks.map(t=>'<div class="taskrow"><div><b>'+esc(t.title)+'</b><p>'+esc(t.company)+' · '+esc(agents.find(a=>a.id===t.agentId)?.name||'Agente')+'</p><small>'+new Date(t.createdAt).toLocaleString('pt-BR')+'</small>'+(t.result?'<p class="result">'+esc(t.result)+'</p>':'')+'</div><div class="taskactions"><span class="taskstatus '+esc(t.status)+'">'+statusText(t.status)+'</span>'+(['pending','failed'].includes(t.status)?'<button data-task="'+t.id+'" data-action="dispatch">Enviar ao n8n</button>':t.status==='submitted'?'<button data-task="'+t.id+'" data-action="complete">Registrar conclusão</button>':'')+'</div></div>').join(''):'<p class="note">A fila está vazia.</p>';
+ document.getElementById('messagesList').innerHTML=messages.length?messages.map(m=>'<div class="message"><div><b>'+esc(m.fromCompany)+'</b><span> → </span><b>'+esc(m.toCompany)+'</b></div><p>'+esc(m.text)+'</p><small>'+new Date(m.at).toLocaleString('pt-BR')+'</small></div>').join(''):'<p class="note">Ainda não há mensagens entre empresas.</p>';
+ if(engine)engine.status(tasks);
+}
+function populateAgentsPreserve(){const el=document.getElementById('taskAgent'),old=el.value;populateAgents();if([...el.options].some(o=>o.value===old))el.value=old;}
+function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);let active=tasks.find(t=>t.status==='running');let pending=tasks.find(t=>t.status==='pending');document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(active?'Executando':pending?'Tem pendência':'Ocioso')+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{if(a.company!=='Presidência'){document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id)}setView('tasks')};}
+function init3d(){
+ const mount=document.getElementById('viewport');const scene=new THREE.Scene();scene.background=new THREE.Color('#0b1a29');scene.fog=new THREE.Fog('#0b1a29',36,83);
+ const camera=new THREE.PerspectiveCamera(41,1,.1,130);camera.position.set(13,20,32);
+ const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.8));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;mount.appendChild(renderer.domElement);
+ scene.add(new THREE.AmbientLight('#deefff',1.4));const sun=new THREE.DirectionalLight('#fff5e7',2.2);sun.position.set(-9,24,15);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-32;sun.shadow.camera.right=32;sun.shadow.camera.top=27;sun.shadow.camera.bottom=-25;scene.add(sun);
+ const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.target.set(0,.5,1.2);controls.minDistance=8;controls.maxDistance=70;controls.maxPolarAngle=Math.PI/2.05;
+ const material=color=>new THREE.MeshStandardMaterial({color,roughness:.76});
+ function box(parent,x,y,z,w,h,d,color,cast=true){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material(color));mesh.position.set(x,y,z);mesh.castShadow=cast;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
+ function label(parent,text,x,y,z,color='#fff'){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=100;const ctx=canvas.getContext('2d');ctx.clearRect(0,0,1024,100);ctx.font='bold 49px Arial';ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(text,512,67);const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;const plane=new THREE.Mesh(new THREE.PlaneGeometry(7,.7),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));plane.position.set(x,y,z);parent.add(plane);}
+ const ground=box(scene,0,-.3,0,75,.3,50,'#111f2c',false);
+ let avatars=[];
+ function person(parent,x,z,agent,color){const group=new THREE.Group();group.position.set(x,.02,z);group.userData.agentId=agent.id;parent.add(group);
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(.16,.44,6,12),material(color));body.position.y=.83;body.castShadow=true;group.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.17,14,12),material('#d3a083'));head.position.y=1.36;head.castShadow=true;group.add(head);
+  const hair=new THREE.Mesh(new THREE.SphereGeometry(.174,14,7,0,Math.PI*2,0,Math.PI*.42),material('#342b31'));hair.position.y=1.39;group.add(hair);
+  box(group,-.11,.34,0,.1,.45,.11,'#2e4156');box(group,.11,.34,0,.1,.45,.11,'#2e4156');
+  const badge=new THREE.Mesh(new THREE.SphereGeometry(.075,8,8),new THREE.MeshStandardMaterial({color:'#233b4b',emissive:'#071112',emissiveIntensity:.5}));badge.position.y=1.73;group.add(badge);
+  const badgeMat=badge.material;avatars.push({group,badgeMat,agentId:agent.id,body,active:false});return group;
+ }
+ function desk(parent,x,z,agent,theme){box(parent,x,.46,z,1.6,.09,.72,'#ac8562');for(let side of [-.68,.68])box(parent,x+side,.21,z-.23,.08,.43,.09,'#394d60');box(parent,x,.77,z-.25,.57,.37,.06,'#122434');box(parent,x,.79,z-.205,.49,.27,.02,'#42a4d2');box(parent,x,.25,z+.55,.53,.13,.45,'#35485f');person(parent,x,z+.65,agent,theme);}
+ companies.forEach((company,i)=>{const group=new THREE.Group();group.position.x=(i-1)*11;scene.add(group);const accent=colors[i];
+  box(group,0,-.08,0,10.3,.22,8.25,i===0?'#263b4d':i===1?'#393941':'#443543');
+  box(group,-5.09,1.22,0,.11,2.5,8.25,'#3b5c72');box(group,0,1.22,-4.07,10.3,2.5,.10,'#334b5c');
+  box(group,0,.018,4.04,10.2,.09,.1,accent);
+  label(group,company,0,2.21,-4.0);
+  const own=state.agents.filter(a=>a.company===company);own.forEach((a,j)=>desk(group,-3.35+(j%4)*2.24,-2.2+Math.floor(j/4)*2.07,a,i===0?'#86b7db':i===1?'#e3bc89':'#dca3bb'));
+  box(group,4.4,.39,2.9,.7,.7,.7,'#43645a');
+ });
+ box(scene,0,-.08,8.7,9,.22,4.7,'#263649');box(scene,0,.65,7.8,3.9,.13,1.5,'#85684f');
+ person(scene,0,10,state.agents[0],'#c9d6e9');label(scene,'PRESIDÊNCIA / CEO DIGITAL',0,2.3,6.6,'#dfdbb7');
+ const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
+ renderer.domElement.addEventListener('pointerdown',e=>down={x:e.clientX,y:e.clientY});
+ renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)return;const rect=renderer.domElement.getBoundingClientRect();pointer.x=(e.clientX-rect.left)/rect.width*2-1;pointer.y=-(e.clientY-rect.top)/rect.height*2+1;ray.setFromCamera(pointer,camera);for(const hit of ray.intersectObjects(scene.children,true)){let n=hit.object;while(n&&!n.userData.agentId)n=n.parent;if(n?.userData.agentId){selected=n.userData.agentId;renderSelection();return;}}});
+ let stopped=false,frame=0;function draw(){if(stopped)return;requestAnimationFrame(draw);controls.update();frame+=.013;for(const a of avatars){a.badgeMat.color.set(a.active?'#41e4ab':a.agentId===selected?'#e7d68b':'#365363');a.badgeMat.emissive.set(a.active?'#18ab73':'#111823');a.body.rotation.z=a.active?Math.sin(frame*3+a.agentId)*.06:0;}renderer.render(scene,camera);}
+ function resize(){if(!mount.clientWidth||!mount.clientHeight)return;camera.aspect=mount.clientWidth/mount.clientHeight;camera.updateProjectionMatrix();renderer.setSize(mount.clientWidth,mount.clientHeight);}
+ const observer=new ResizeObserver(resize);observer.observe(mount);resize();draw();
+ engine={resize,status:tasks=>{for(const a of avatars)a.active=tasks.some(t=>t.agentId===a.agentId&&t.status==='running');},dispose:()=>{stopped=true;observer.disconnect();renderer.dispose();mount.replaceChildren();}};
+}
+if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
