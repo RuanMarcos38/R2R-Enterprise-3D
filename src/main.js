@@ -39,8 +39,12 @@ function populateAgents(){const company=document.getElementById('taskCompany').v
 function setView(next){view=next;for(const [key,id] of [['office','officeScene'],['tasks','tasksPage'],['messages','messagesPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
 async function submitTask(e){e.preventDefault();try{await api('/tasks','POST',{company:document.getElementById('taskCompany').value,agentId:Number(document.getElementById('taskAgent').value),title:document.getElementById('taskTitle').value});document.getElementById('taskTitle').value='';notify('Tarefa registrada com sucesso');await load();}catch(e){notify(e.message,true)}}
 async function submitMessage(e){e.preventDefault();try{await api('/messages','POST',{fromCompany:document.getElementById('fromCompany').value,toCompany:document.getElementById('toCompany').value,text:document.getElementById('messageText').value});document.getElementById('messageText').value='';notify('Comunicação registrada');await load();}catch(e){notify(e.message,true)}}
-async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;await api('/tasks/'+id+'/dispatch','POST',{});notify('Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){notify(e.message,true)}}
+async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;const result=await api('/tasks/'+id+'/dispatch','POST',{});notify(result.status==='completed'?'Execução confirmada pelo n8n.':'Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){notify(e.message,true)}}
 function statusText(s){return({pending:'Pendente',running:'Enviando',submitted:'Enviado ao n8n',failed:'Falha',completed:'Concluída'})[s]||s}
+function agentStatus(tasks){
+ for(const status of ['running','pending','submitted','failed'])if(tasks.some(task=>task.status===status))return status;
+ return tasks[0]?.status==='completed'?'completed':'idle';
+}
 function update(){
  const agents=state.agents||[],tasks=state.tasks||[],events=state.events||[],messages=state.messages||[];
  const pending=tasks.filter(t=>t.status==='pending').length,running=tasks.filter(t=>t.status==='running').length,completed=tasks.filter(t=>t.status==='completed').length;
@@ -53,10 +57,10 @@ function update(){
  document.getElementById('eventsList').innerHTML=events.length?events.map(ev=>'<div class="log"><i></i><div><p>'+esc(ev.text)+'</p><small>'+new Date(ev.time).toLocaleString('pt-BR')+'</small></div></div>').join(''):'<p class="note">Nenhum evento registrado.</p>';
  document.getElementById('tasksList').innerHTML=tasks.length?tasks.map(t=>'<div class="taskrow"><div><b>'+esc(t.title)+'</b><p>'+esc(t.company)+' · '+esc(agents.find(a=>a.id===t.agentId)?.name||'Agente')+'</p><small>'+new Date(t.createdAt).toLocaleString('pt-BR')+'</small>'+(t.result?'<p class="result">'+esc(t.result)+'</p>':'')+'</div><div class="taskactions"><span class="taskstatus '+esc(t.status)+'">'+statusText(t.status)+'</span>'+(['pending','failed'].includes(t.status)?'<button data-task="'+t.id+'" data-action="dispatch">Enviar ao n8n</button>':t.status==='submitted'?'<button data-task="'+t.id+'" data-action="complete">Registrar conclusão</button>':'')+'</div></div>').join(''):'<p class="note">A fila está vazia.</p>';
  document.getElementById('messagesList').innerHTML=messages.length?messages.map(m=>'<div class="message"><div><b>'+esc(m.fromCompany)+'</b><span> → </span><b>'+esc(m.toCompany)+'</b></div><p>'+esc(m.text)+'</p><small>'+new Date(m.at).toLocaleString('pt-BR')+'</small></div>').join(''):'<p class="note">Ainda não há mensagens entre empresas.</p>';
- if(engine)engine.status(tasks);
+ if(engine)engine.sync(tasks,messages);
 }
 function populateAgentsPreserve(){const el=document.getElementById('taskAgent'),old=el.value;populateAgents();if([...el.options].some(o=>o.value===old))el.value=old;}
-function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);let active=tasks.find(t=>t.status==='running');let pending=tasks.find(t=>t.status==='pending');document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(active?'Executando':pending?'Tem pendência':'Ocioso')+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id);setView('tasks')};}
+function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);const status=agentStatus(tasks);document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(status==='idle'?'Ocioso':statusText(status))+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id);setView('tasks')};}
 function init3d(){
  const mount=document.getElementById('viewport');const scene=new THREE.Scene();scene.background=new THREE.Color('#0b1a29');scene.fog=new THREE.Fog('#0b1a29',36,83);
  const camera=new THREE.PerspectiveCamera(41,1,.1,130);camera.position.set(13,20,32);
@@ -72,9 +76,10 @@ function init3d(){
   const body=new THREE.Mesh(new THREE.CapsuleGeometry(.16,.44,6,12),material(color));body.position.y=.83;body.castShadow=true;group.add(body);
   const head=new THREE.Mesh(new THREE.SphereGeometry(.17,14,12),material('#d3a083'));head.position.y=1.36;head.castShadow=true;group.add(head);
   const hair=new THREE.Mesh(new THREE.SphereGeometry(.174,14,7,0,Math.PI*2,0,Math.PI*.42),material('#342b31'));hair.position.y=1.39;group.add(hair);
-  box(group,-.11,.34,0,.1,.45,.11,'#2e4156');box(group,.11,.34,0,.1,.45,.11,'#2e4156');
+  const legs=[box(group,-.11,.34,0,.1,.45,.11,'#2e4156'),box(group,.11,.34,0,.1,.45,.11,'#2e4156')];
+  const arms=[box(group,-.23,.82,0,.11,.36,.12,color),box(group,.23,.82,0,.11,.36,.12,color)];
   const badge=new THREE.Mesh(new THREE.SphereGeometry(.075,8,8),new THREE.MeshStandardMaterial({color:'#233b4b',emissive:'#071112',emissiveIntensity:.5}));badge.position.y=1.73;group.add(badge);
-  const badgeMat=badge.material;avatars.push({group,badgeMat,agentId:agent.id,body,active:false});return group;
+  const badgeMat=badge.material;avatars.push({group,badgeMat,agentId:agent.id,body,legs,arms,status:'idle',homeZ:z,changedAt:0});return group;
  }
  function desk(parent,x,z,agent,theme){box(parent,x,.46,z,1.6,.09,.72,'#ac8562');for(let side of [-.68,.68])box(parent,x+side,.21,z-.23,.08,.43,.09,'#394d60');box(parent,x,.77,z-.25,.57,.37,.06,'#122434');box(parent,x,.79,z-.205,.49,.27,.02,'#42a4d2');box(parent,x,.25,z+.55,.53,.13,.45,'#35485f');person(parent,x,z+.65,agent,theme);}
  companies.forEach((company,i)=>{const group=new THREE.Group();group.position.x=(i-1)*11;scene.add(group);const accent=colors[i];
@@ -90,9 +95,54 @@ function init3d(){
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
  renderer.domElement.addEventListener('pointerdown',e=>down={x:e.clientX,y:e.clientY});
  renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)return;const rect=renderer.domElement.getBoundingClientRect();pointer.x=(e.clientX-rect.left)/rect.width*2-1;pointer.y=-(e.clientY-rect.top)/rect.height*2+1;ray.setFromCamera(pointer,camera);for(const hit of ray.intersectObjects(scene.children,true)){let n=hit.object;while(n&&!n.userData.agentId)n=n.parent;if(n?.userData.agentId){selected=n.userData.agentId;renderSelection();return;}}});
- let stopped=false,frame=0;function draw(){if(stopped)return;requestAnimationFrame(draw);controls.update();frame+=.013;for(const a of avatars){a.badgeMat.color.set(a.active?'#41e4ab':a.agentId===selected?'#e7d68b':'#365363');a.badgeMat.emissive.set(a.active?'#18ab73':'#111823');a.body.rotation.z=a.active?Math.sin(frame*3+a.agentId)*.06:0;}renderer.render(scene,camera);}
+ const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const statusColors={idle:'#365363',pending:'#e7b057',running:'#41e4ab',submitted:'#56b8ff',completed:'#87e38c',failed:'#ff7b78'};
+ const signal=new THREE.Mesh(new THREE.SphereGeometry(.13,12,10),new THREE.MeshBasicMaterial({color:'#6ddfff'}));
+ signal.visible=false;scene.add(signal);
+ const signalLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:'#6ddfff',transparent:true,opacity:.55}));
+ signalLine.visible=false;scene.add(signalLine);
+ let lastMessage=null,messagePath=null,messageAt=0,stopped=false;
+ function draw(now=performance.now()){
+  if(stopped)return;
+  requestAnimationFrame(draw);
+  if(view!=='office')return;
+  controls.update();
+  const time=now/1000;
+  for(const a of avatars){
+   const color=statusColors[a.status];
+   a.badgeMat.color.set(a.agentId===selected&&a.status==='idle'?'#e7d68b':color);
+   a.badgeMat.emissive.set(a.status==='idle'?'#111823':color);
+   const working=a.status==='running'&&!reducedMotion;
+   const wave=working?Math.sin(time*8+a.agentId):0;
+   const justFinished=a.status==='completed'&&a.changedAt>0&&now-a.changedAt<1600&&!reducedMotion;
+   a.group.position.z=THREE.MathUtils.lerp(a.group.position.z,a.homeZ-(working ? .21 : 0),.1);
+   a.body.rotation.x=working?-.09:0;
+   a.arms.forEach((arm,i)=>arm.rotation.x=working?-.7+wave*.22*(i===0?1:-1):justFinished?-.95:0);
+   a.legs.forEach((leg,i)=>leg.rotation.x=wave*.13*(i===0?1:-1));
+  }
+  const progress=(now-messageAt)/4200;
+  signalLine.visible=Boolean(messagePath&&progress<1);
+  signal.visible=signalLine.visible&&!reducedMotion;
+  if(signal.visible)signal.position.copy(messagePath.getPoint(Math.max(0,progress)));
+  renderer.render(scene,camera);
+ }
  function resize(){if(!mount.clientWidth||!mount.clientHeight)return;camera.aspect=mount.clientWidth/mount.clientHeight;camera.updateProjectionMatrix();renderer.setSize(mount.clientWidth,mount.clientHeight);}
  const observer=new ResizeObserver(resize);observer.observe(mount);resize();draw();
- engine={resize,status:tasks=>{for(const a of avatars)a.active=tasks.some(t=>t.agentId===a.agentId&&t.status==='running');},dispose:()=>{stopped=true;observer.disconnect();renderer.dispose();mount.replaceChildren();}};
+ engine={resize,sync(tasks,messages){
+  for(const a of avatars){
+   const next=agentStatus(tasks.filter(task=>task.agentId===a.agentId));
+   if(next!==a.status){if(a.status!=='idle')a.changedAt=performance.now();a.status=next;}
+  }
+  const latest=messages[0];
+  if(lastMessage===null){lastMessage=latest?.id??'';return;}
+  if(!latest||latest.id===lastMessage)return;
+  lastMessage=latest.id;
+  const from=companies.indexOf(latest.fromCompany),to=companies.indexOf(latest.toCompany);
+  if(from<0||to<0)return;
+  const start=new THREE.Vector3((from-1)*11,.6,3.9),end=new THREE.Vector3((to-1)*11,.6,3.9);
+  messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3((start.x+end.x)/2,4,5.7),end);
+  signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
+  messageAt=performance.now();
+ },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
