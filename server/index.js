@@ -11,6 +11,8 @@ app.use(express.json({limit:'48kb'}));
 const folder=process.env.DATA_DIR||path.join(process.cwd(),'state');
 fs.mkdirSync(folder,{recursive:true});
 const file=path.join(folder,'data.json');
+const passwordFile=path.join(folder,'.app-password');
+if(fs.existsSync(passwordFile))process.env.APP_PASSWORD=fs.readFileSync(passwordFile,'utf8');
 const departments=[
  ['CEO Digital','Presidência','Direção estratégica'],
  ['Gerente de Marketing','R2R Marketing Digital','Coordenação'],['Prospector','R2R Marketing Digital','Prospecção'],['Consultor Comercial','R2R Marketing Digital','Vendas'],['Gestor Meta Ads','R2R Marketing Digital','Meta Ads'],['Gestor Google Ads','R2R Marketing Digital','Google Ads'],['Designer','R2R Marketing Digital','Design'],['Produtor de Conteúdo','R2R Marketing Digital','Conteúdo'],['Especialista SEO','R2R Marketing Digital','SEO'],['Engenheiro de Software','R2R Marketing Digital','Desenvolvimento'],['Especialista em IA','R2R Marketing Digital','Automação'],
@@ -38,6 +40,22 @@ app.use('/api',(req,res,next)=>{
  const expires=sessions.get(token);
  if(!expires||expires<Date.now()){sessions.delete(token);return res.status(401).json({error:'Sessão inválida ou expirada'});}
  next();
+});
+app.post('/api/password',(req,res)=>{
+ const {currentPassword,newPassword}=req.body||{};
+ if(typeof currentPassword!=='string'||!process.env.APP_PASSWORD||!equal(currentPassword,process.env.APP_PASSWORD))return res.status(403).json({error:'Senha atual inválida.'});
+ if(typeof newPassword!=='string'||newPassword.length<16||newPassword.length>128||newPassword.trim()!==newPassword||/[\u0000-\u001f\u007f]/.test(newPassword)||equal(newPassword,currentPassword))return res.status(400).json({error:'Use uma senha nova de 16 a 128 caracteres, sem espaços nas extremidades.'});
+ const temporary=passwordFile+'.'+crypto.randomUUID()+'.tmp';
+ try{
+  fs.writeFileSync(temporary,newPassword,{mode:0o600,flag:'wx'});
+  fs.renameSync(temporary,passwordFile);
+ }catch(error){
+  try{fs.unlinkSync(temporary);}catch{}
+  return res.status(503).json({error:'Não foi possível salvar a senha no armazenamento persistente.'});
+ }
+ process.env.APP_PASSWORD=newPassword;
+ sessions.clear();
+ res.json({ok:true});
 });
 app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!process.env.N8N_WEBHOOK_URL,whatsapp:false,crm:false,ads:false},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
