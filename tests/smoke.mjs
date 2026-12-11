@@ -48,6 +48,11 @@ try{
  const passwordFile=path.join(folder,'.app-password');
  assert.equal(fs.readFileSync(passwordFile,'utf8'),rotatedPassword);
  assert.equal(fs.statSync(passwordFile).mode&0o777,0o600);
+ for(let i=0;i<8;i++)assert.equal((await call('/login','POST',{password:'senha-incorreta'},'')).status,401);
+ const limited=await call('/login','POST',{password:rotatedPassword},'');
+ assert.equal(limited.status,429,'Login deve limitar tentativas inválidas');
+ const missingApi=await call('/endpoint-inexistente');
+ assert.equal(missingApi.status,401,'Rotas da API exigem autenticação, inclusive endpoints inexistentes');
  console.log('PASS: troca autenticada, revogação de sessão e gravação da credencial.');
  console.log('PASS: health, autenticação, 24 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
 }finally{child.kill('SIGTERM');fs.rmSync(folder,{recursive:true,force:true});}
