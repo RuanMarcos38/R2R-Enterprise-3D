@@ -7,7 +7,8 @@ import {fileURLToPath} from 'node:url';
 const base=path.dirname(fileURLToPath(import.meta.url));
 const app=express();
 app.disable('x-powered-by');
-app.use(express.json({limit:'48kb'}));
+app.use((req,res,next)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');if(req.path.startsWith('/api/'))res.setHeader('Cache-Control','no-store');next();});
+app.use(express.json({limit:'48kb',strict:true}));
 const folder=process.env.DATA_DIR||path.join(process.cwd(),'state');
 fs.mkdirSync(folder,{recursive:true});
 const file=path.join(folder,'data.json');
@@ -25,15 +26,20 @@ try{const loaded=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(loade
 function save(){const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(store,null,2),{mode:0o600});fs.renameSync(temp,file);}
 function log(type,text){store.events.unshift({id:crypto.randomUUID(),type,text,time:new Date().toISOString()});store.events=store.events.slice(0,250);save();}
 const sessions=new Map();
+const loginAttempts=new Map();
+const LOGIN_WINDOW_MS=15*60*1000;
+const LOGIN_MAX_ATTEMPTS=8;
+function pruneLoginAttempts(now=Date.now()){for(const [key,item] of loginAttempts)if(now-item.startedAt>LOGIN_WINDOW_MS)loginAttempts.delete(key);}
 function equal(a,b){return crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(),crypto.createHash('sha256').update(b).digest());}
 app.get('/api/health',(_req,res)=>res.json({ok:true,configured:!!process.env.APP_PASSWORD}));
 app.post('/api/login',(req,res)=>{
- const pass=typeof req.body.password==='string'?req.body.password:'';
+ pruneLoginAttempts();const key=String(req.ip||req.socket.remoteAddress||'unknown').slice(0,100),now=Date.now();let attempt=loginAttempts.get(key);
+ if(!attempt||now-attempt.startedAt>LOGIN_WINDOW_MS)attempt={startedAt:now,count:0};
+ if(attempt.count>=LOGIN_MAX_ATTEMPTS){res.setHeader('Retry-After',String(Math.ceil((LOGIN_WINDOW_MS-(now-attempt.startedAt))/1000)));return res.status(429).json({error:'Muitas tentativas. Aguarde 15 minutos antes de tentar novamente.'});}
+ const pass=typeof req.body?.password==='string'?req.body.password:'';
  if(!process.env.APP_PASSWORD)return res.status(503).json({error:'Defina APP_PASSWORD nas variáveis de ambiente do EasyPanel.'});
- if(!equal(pass,process.env.APP_PASSWORD))return res.status(401).json({error:'Senha inválida'});
- const token=crypto.randomBytes(32).toString('hex');
- sessions.set(token,Date.now()+8*60*60*1000);
- res.json({token});
+ if(!equal(pass,process.env.APP_PASSWORD)){attempt.count++;loginAttempts.set(key,attempt);return res.status(401).json({error:'Senha inválida'});}
+ loginAttempts.delete(key);const token=crypto.randomBytes(32).toString('hex');sessions.set(token,Date.now()+8*60*60*1000);res.json({token,expiresIn:8*60*60});
 });
 app.use('/api',(req,res,next)=>{
  const token=(req.get('authorization')||'').replace(/^Bearer /,'');
@@ -108,7 +114,8 @@ app.post('/api/tasks/:id/complete',(req,res)=>{
  task.status='completed';task.result=req.body.evidence.slice(0,1200);
  log('task_completed','Evidência registrada de conclusão: '+task.title);res.json(task);
 });
-app.use(express.static(path.join(base,'../dist')));
+app.use('/api',(req,res)=>res.status(404).json({error:'Endpoint não encontrado'}));
+app.use(express.static(path.join(base,'../dist'),{etag:true,maxAge:'1h',index:false}));
 app.get('*',(_req,res)=>res.sendFile(path.join(base,'../dist/index.html')));
 const port=Number(process.env.PORT)||3000;
 app.listen(port,'0.0.0.0',()=>console.log('R2R Enterprise 3D pronto na porta '+port+'; senha configurada: '+Boolean(process.env.APP_PASSWORD)));
