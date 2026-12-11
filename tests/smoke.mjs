@@ -34,5 +34,18 @@ try{
  assert.equal((await call('/messages','POST',{fromCompany:'R&R Bronzeamento',toCompany:'R&R Bronzeamento',text:'Autocomunicação inválida'})).status,400);
  const stored=await call('/state');assert.equal(stored.data.tasks.length,1);assert.equal(stored.data.messages.length,1);assert(stored.data.events.length>=2);
  assert(fs.existsSync(path.join(folder,'data.json')),'Persistência ausente');
+ const rotatedPassword='senha-rotacionada-somente-ci';
+ const rotation={currentPassword:'senha-teste-somente-ci',newPassword:rotatedPassword};
+ assert.equal((await call('/password','POST',rotation,'')).status,401);
+ assert.equal((await call('/password','POST',{...rotation,currentPassword:'errada'})).status,403);
+ assert.equal((await call('/password','POST',{...rotation,newPassword:'curta'})).status,400);
+ assert.equal((await call('/password','POST',rotation)).status,200);
+ assert.equal((await call('/state')).status,401,'Sessão antiga deve ser revogada');
+ assert.equal((await call('/login','POST',{password:rotation.currentPassword},'')).status,401);
+ assert.equal((await call('/login','POST',{password:rotatedPassword},'')).status,200);
+ const passwordFile=path.join(folder,'.app-password');
+ assert.equal(fs.readFileSync(passwordFile,'utf8'),rotatedPassword);
+ assert.equal(fs.statSync(passwordFile).mode&0o777,0o600);
+ console.log('PASS: troca autenticada, revogação de sessão e gravação da credencial.');
  console.log('PASS: health, autenticação, 24 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
 }finally{child.kill('SIGTERM');fs.rmSync(folder,{recursive:true,force:true});}
