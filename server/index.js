@@ -131,8 +131,8 @@ async function dispatchTask(task){
   return respond(200,task);
  }
  task.status='submitted';task.result='Webhook aceito, mas execução externa ainda não comprovada';
- log('task_submitted','n8n confirmou recebimento da tarefa: '+task.title);respond(200,task);
- }catch(e){task.status='failed';task.result=String(e.message).slice(0,250);log('task_failed','Erro no envio da tarefa: '+task.title);respond(502,{error:'Falha no webhook: '+task.result});}
+ log('task_submitted','n8n confirmou recebimento da tarefa: '+task.title);return respond(200,task);
+ }catch(e){task.status='failed';task.result=String(e.message).slice(0,250);log('task_failed','Erro no envio da tarefa: '+task.title);return respond(502,{error:'Falha no webhook: '+task.result});}
 }
 app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const task=store.tasks.find(t=>t.id===req.params.id);
