@@ -22,3 +22,35 @@
 }
 .loginbox #requestPasswordReset:hover, .loginbox #closeRecovery:hover { text-decoration: underline; }
 .loginbox form[hidden] { display: none; }
+
+.theme-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
+  padding: 6px 10px;
+  border: 1px solid #496174;
+  border-radius: 8px;
+  background: #182838;
+  color: #edf5ff;
+  font-size: 12px;
+}
+:root { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; color: #172f43; background: #eaf0f5; }
+[data-theme="light"] .side,
+[data-theme="light"] .scenebox,
+[data-theme="light"] .panel,
+[data-theme="light"] .kpi,
+[data-theme="light"] .loginbox { background: #fff; border-color: #c4d2df; }
+[data-theme="light"] .login { background: radial-gradient(ellipse at top, #cbdfea, #ebf1f6); }
+[data-theme="light"] :is(.brandtext small,.sidetitle,.navitem,.logout,.company,.sideentry,.sideentry span,.intro,.kpi span,.kpi small,.scenefoot,.note,.detail span,.log small,.taskrow p,.taskrow small,.message p,.message small,footer,.loginbox p,.loginbox label,.loginbox small,.panel form label) { color: #405970; }
+[data-theme="light"] :is(.navitem:hover,.navitem.active,.logout:hover,.tag,.refresh,.online,.taskactions button,.taskstatus,.avatar) { background: #deecf8; color: #224762; border-color: #b3cadd; }
+[data-theme="light"] :is(input,textarea,select,.panel form select,.panel form textarea,.loginbox input,.theme-toggle) { background: #f5f9fc; border-color: #b2c5d7; color: #172f43; }
+[data-theme="light"] :is(.detail,.sidebottom,.log,.taskrow,.message,.scenefoot) { border-color: #d2dee8; }
+[data-theme="light"] :is(.eyebrow,h1 span,.loginbox h1 em,.message b,.loginbox #requestPasswordReset,.loginbox #closeRecovery,.loginbox .password-eye) { color: #225f83; }
+[data-theme="light"] .taskrow .result { background: #edf5fb; color: #203b50; border-color: #bdcfdd; }
+[data-theme="light"] .taskstatus.completed { background: #dcefe2; color: #23623a; }
+[data-theme="light"] .taskstatus.failed { background: #fde6e5; color: #8d2925; }
+[data-theme="light"] .taskstatus.running { background: #d8f1ee; color: #136057; }
+[data-theme="light"] .loginbox .password-eye:hover { background: #deecf8; }
+[data-theme="light"] #loginerror { color: #a32a2a; }
