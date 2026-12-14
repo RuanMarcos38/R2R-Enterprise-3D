@@ -1,0 +1,44 @@
+name: Gerar recursos arquitetonicos fotograficos
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_archviz_assets.py'
+      - '.github/workflows/archviz-assets.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'Pillow>=10,<13'
+      - name: Download approved reference
+        env:
+          PHOTO_URL: https://d2ol7oe51mr4n9.cloudfront.net/user_3FmnHDM4opCZRsy3EBaUKVCr2cv/d06ff85d-f05b-4552-ba14-e0eaeb3ed9fe.png
+        run: |
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 90 "$PHOTO_URL" -o /tmp/r2r-reference.png
+          file /tmp/r2r-reference.png
+      - name: Build photographic assets
+        run: python scripts/build_archviz_assets.py /tmp/r2r-reference.png public/archviz
+      - name: Check generated images
+        run: |
+          test -s public/archviz/fachada.webp
+          for n in 1 2 3 4 5; do test -s "public/archviz/piso_$n.webp"; done
+      - name: Commit images to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/archviz/*.webp
+          if ! git diff --cached --quiet; then
+            git commit -m "assets(archviz): publish photographic office references [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
