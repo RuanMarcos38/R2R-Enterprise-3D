@@ -1,4 +1,17 @@
 import assert from 'node:assert/strict';
+import {openaiDraft} from '../server/ai/openai.js';
+
+const args={key:'chave-somente-ci',model:'modelo-ci',instructions:'Ficha',input:'Ordem interna'};
+const draft=await openaiDraft(args,async(url,options)=>{
+ assert.equal(url,'https://api.openai.com/v1/responses');
+ assert.equal(options.headers.authorization,'Bearer chave-somente-ci');
+ assert.deepEqual(JSON.parse(options.body),{model:'modelo-ci',instructions:'Ficha',input:'Ordem interna',max_output_tokens:1200,store:false});
+ return Response.json({status:'completed',id:'resp_ci',output:[{type:'reasoning'},{type:'message',role:'assistant',content:[{type:'output_text',text:'Rascunho'}]}]});
+});
+assert.deepEqual(await draft.json(),{id:'resp_ci',content:[{type:'text',text:'Rascunho'}]});
+assert.equal((await openaiDraft(args,async()=>new Response('{}',{status:429}))).status,429);
+await assert.rejects(openaiDraft(args,async()=>Response.json({status:'incomplete'})),/não concluiu/);
+
 import {agentPrompt,agentModel} from '../server/agents/index.js';
 import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
@@ -10,7 +23,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 
 const folder=fs.mkdtempSync(path.join(os.tmpdir(),'r2r-3d-test-'));
 const port=Number(process.env.TEST_PORT||39127);
-const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),DATA_DIR:folder,APP_PASSWORD:'senha-teste-somente-ci',ANTHROPIC_API_KEY:'',R2R_AUTO_ANALYSIS:'false'},stdio:'pipe'});
+const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),DATA_DIR:folder,APP_PASSWORD:'senha-teste-somente-ci',ANTHROPIC_API_KEY:'',OPENAI_API_KEY:'',AI_PROVIDER:'anthropic',R2R_AUTO_ANALYSIS:'false'},stdio:'pipe'});
 let stderr='';
 child.stderr.on('data',b=>stderr+=String(b));
 const url='http://127.0.0.1:'+port;
