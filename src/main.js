@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import './style.css';
-import {tradingPage,bindTrading,renderTrading} from './trading/panel.js';
+import {tradingPage,bindTrading,renderTrading,renderFinancial,financialLabel} from './trading/panel.js';
 
 const companies=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento'];
 const colors=['#54b8ff','#edba7b','#ff9bb8'];
@@ -115,7 +115,7 @@ function dashboard(){
  document.getElementById('enableAIRoutines').onclick=enableAIRoutines;
  bindTrading({api,notify,load,getTrading:()=>tradingData,esc});
  populateAgents();init3d();update();setView(view);
- if(poll)clearInterval(poll);poll=setInterval(load,8000);
+ if(poll)clearInterval(poll);poll=setInterval(load,5000);
 }
 function setupPasswordDialog(){
  const dialog=document.getElementById('passwordDialog');
@@ -217,6 +217,7 @@ function init3d(){
  const overlay=document.createElement('aside');
  overlay.setAttribute('aria-label','Atividade do pavimento');
  overlay.style.cssText='position:absolute;top:12px;left:12px;width:min(280px,45%);background:#101713e8;border:2px solid #738083;color:#b4edb0;font:12px monospace;pointer-events:none;z-index:1';
+ const finance=document.createElement('section');finance.className='floor-finance';finance.hidden=true;mount.parentElement.appendChild(finance);
  const overlayHeader=document.createElement('div');
  overlayHeader.textContent='ATIVIDADE OPERACIONAL';
  overlayHeader.style.cssText='background:#39494e;color:#f0eee6;padding:6px 8px;border-bottom:1px solid #8a999b';
@@ -228,7 +229,9 @@ function init3d(){
  let currentTasks=[];
  function updateOverlay(){
   const company=units[Number(floorSelect.value)];
-  overlay.hidden=floorSelect.value==='facade';
+  overlay.hidden=floorSelect.value==='facade'||company===tradingUnit;
+  finance.hidden=company!==tradingUnit;
+  if(!finance.hidden)renderFinancial(finance,tradingData,esc,true);
   const visible=currentTasks.filter(task=>!company||task.company===company);
   const active=visible.filter(task=>task.status==='running');
   const counts=visible.reduce((acc,task)=>({...acc,[task.status]:(acc[task.status]||0)+1}),{});
@@ -457,7 +460,9 @@ function init3d(){
   if(signal.visible)signal.position.copy(messagePath.getPoint(Math.max(0,progress)));
   renderer.render(scene,camera);
   for(const avatar of avatars){
-   const show=avatar.status==='running'&&avatar.group.parent.visible&&!facade.visible;
+   const isTrader=tradingData.team?.some(a=>a.id===avatar.agentId&&a.team==='operations')&&floorSelect.value==='4';
+   if(isTrader){const label=financialLabel(tradingData,avatar.agentId);avatar.bubble.textContent=label.text;avatar.bubble.style.color=label.color;avatar.bubble.style.whiteSpace='pre-line';avatar.bubble.style.fontSize='12px';}
+   const show=(isTrader||avatar.status==='running')&&avatar.group.parent.visible&&!facade.visible;
    avatar.bubble.hidden=!show;
    if(!show)continue;
    const projected=avatar.group.getWorldPosition(bubblePoint);
@@ -512,6 +517,6 @@ function init3d(){
   messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(8.4,(start.y+end.y)/2,7.3),end);
   signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
   messageAt=performance.now();
- },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();mount.replaceChildren();}};
+ },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();

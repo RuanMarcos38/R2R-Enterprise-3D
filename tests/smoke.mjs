@@ -1,4 +1,13 @@
 import assert from 'node:assert/strict';
+import {normalizeFinancialSnapshot} from '../server/trading/desk.js';
+const sample={asOf:new Date().toISOString(),traders:[{agentId:27,currency:'BRL',broker:'QA',turnover:100,exposure:50,realized:10,unrealized:-2},{agentId:32,currency:'USD',broker:'QA',turnover:200,exposure:60,realized:-4,unrealized:1}]};
+const finance=normalizeFinancialSnapshot(sample);
+assert.equal(finance.totals[0].pnl,8);
+assert.equal(finance.totals[1].pnl,-3);
+assert.equal(finance.totals[1].negative,-3);
+assert.throws(()=>normalizeFinancialSnapshot({...sample,asOf:'2000-01-01'}));
+assert.throws(()=>normalizeFinancialSnapshot({...sample,traders:[sample.traders[0],sample.traders[0]]}));
+
 import {openaiDraft} from '../server/ai/openai.js';
 
 const args={key:'chave-somente-ci',model:'modelo-ci',instructions:'Ficha',input:'Ordem interna'};
