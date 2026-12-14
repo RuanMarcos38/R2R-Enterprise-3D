@@ -70,15 +70,53 @@ export function marketMetrics(quotes,now=Date.now()){
  message:'Métricas calculadas apenas das cotações manuais recebidas; sem validação por provedor de mercado e sem sinal de compra/venda.'
  };
 }
+
+let financialCache=null,financialRequest=null;
+export function normalizeFinancialSnapshot(raw,now=Date.now()){
+ const at=Date.parse(raw?.asOf);
+ if(!Number.isFinite(at)||at>now+5000||now-at>60000||!Array.isArray(raw?.traders))throw Error('Snapshot ausente ou desatualizado');
+ const seen=new Set();
+ const traders=raw.traders.map(r=>{
+  const agent=TRADING_TEAM.find(a=>a.id===r.agentId&&a.team==='operations');
+  if(!agent||seen.has(r.agentId)||!['BRL','USD'].includes(r.currency)||typeof r.broker!=='string'||!r.broker.trim()||r.broker.length>100||!['turnover','exposure','realized','unrealized'].every(k=>typeof r[k]==='number'&&Number.isFinite(r[k])&&Math.abs(r[k])<=1e12)||r.turnover<0||r.exposure<0)throw Error('Registro financeiro inválido');
+  seen.add(r.agentId);
+  return {agentId:r.agentId,market:agent.market,currency:r.currency,broker:r.broker,turnover:r.turnover,exposure:r.exposure,realized:r.realized,unrealized:r.unrealized,pnl:r.realized+r.unrealized};
+ });
+ const totals=['BRL','USD'].map(currency=>{
+  const rows=traders.filter(r=>r.currency===currency);
+  return {currency,count:rows.length,...Object.fromEntries(['turnover','exposure','realized','unrealized','pnl'].map(k=>[k,rows.length?rows.reduce((s,r)=>s+r[k],0):null])),positive:rows.length?rows.reduce((s,r)=>s+Math.max(0,r.pnl),0):null,negative:rows.length?rows.reduce((s,r)=>s+Math.min(0,r.pnl),0):null};
+ });
+ return {status:'received',asOf:new Date(at).toISOString(),traders,totals,coverage:traders.length,source:'Adaptador externo configurado; origem declarada pelo integrador'};
+}
+async function financialOverview(){
+ const address=process.env.TRADING_READONLY_SNAPSHOT_URL,token=process.env.TRADING_READONLY_TOKEN;
+ const unavailable=status=>({status,traders:[],totals:[],coverage:0,asOf:null});
+ if(!address||!token)return unavailable('disconnected');
+ if(financialCache&&Date.now()-financialCache.time<3000)return financialCache.data;
+ if(financialRequest)return financialRequest;
+ financialRequest=(async()=>{
+  let data;
+  try{
+   const url=new URL(address);
+   if(url.protocol!=='https:'||url.username||url.password)throw Error('HTTPS obrigatório');
+   const response=await fetch(url,{headers:{authorization:'Bearer '+token,accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(2500)});
+   if(!response.ok)throw Error('Fonte indisponível');
+   data=normalizeFinancialSnapshot(await response.json());
+  }catch{data=unavailable('unavailable');}
+  financialCache={time:Date.now(),data};return data;
+ })();
+ try{return await financialRequest;}finally{financialRequest=null;}
+}
+
 export function installTradingRoutes(app,{store,save,log}){
  const router=express.Router();
  function desk(){if(!store.trading||typeof store.trading!=='object')store.trading={quotes:[],paperOrders:[],paperEnabled:false};return store.trading;}
  function ensureArrays(){const d=desk();if(!Array.isArray(d.quotes))d.quotes=[];if(!Array.isArray(d.paperOrders))d.paperOrders=[];return d;}
- router.get('/overview',(_req,res)=>{
+ router.get('/overview',async(_req,res)=>{
   const d=ensureArrays(),groups=new Map();
   for(const q of d.quotes){const key=q.market+':'+q.symbol;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(q);}
   const metrics=[...groups.values()].map(items=>marketMetrics(items));
-  res.json({team:TRADING_TEAM,sessions:tradingSessions(),metrics,paperEnabled:d.paperEnabled===true,paperOrders:d.paperOrders.slice(0,50),cashLimits:CASH_LIMIT,liveTrading:false,brokerConnected:false,quoteSource:'Manual não verificada',updatedAt:new Date().toISOString()});
+  res.json({financial:await financialOverview(),team:TRADING_TEAM,sessions:tradingSessions(),metrics,paperEnabled:d.paperEnabled===true,paperOrders:d.paperOrders.slice(0,50),cashLimits:CASH_LIMIT,liveTrading:false,brokerConnected:false,quoteSource:'Manual não verificada',updatedAt:new Date().toISOString()});
  });
  router.post('/quotes',(req,res)=>{
   let quote;try{quote=makeQuote(req.body)}catch(error){return res.status(400).json({error:error.message});}
