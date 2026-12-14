@@ -1,4 +1,5 @@
 import express from 'express';
+import {agentModel,agentPrompt} from './agents/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -93,7 +94,6 @@ app.post('/api/password',(req,res)=>{
 });
 const aiKeyFile=path.join(folder,'.anthropic-api-key');
 const aiKey=process.env.ANTHROPIC_API_KEY?.trim()||(fs.existsSync(aiKeyFile)?fs.readFileSync(aiKeyFile,'utf8').trim():'');
-const aiModel=process.env.AI_MODEL||'claude-haiku-4-5-20251001';
 const aiLimit=Math.min(50,Math.max(0,Number.parseInt(process.env.AI_DAILY_LIMIT??'50',10)||0));
 const routinesAllowed=process.env.R2R_AUTO_ANALYSIS==='true';
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
@@ -111,6 +111,7 @@ function aiBlock(){
 }
 async function executeWithAI(task){
  const agent=agents.find(item=>item.id===task.agentId);
+ const aiModel=agentModel(agent.id);
  store.aiBudget={date:day(),count:aiUsed()+1};
  task.status='running';task.executor='anthropic';task.result=null;
  log('task_running','Executando com IA: '+task.title);
@@ -118,7 +119,7 @@ async function executeWithAI(task){
   const response=await fetch('https://api.anthropic.com/v1/messages',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(95000),
    headers:{'content-type':'application/json','anthropic-version':'2023-06-01','x-api-key':aiKey},
-   body:JSON.stringify({model:aiModel,max_tokens:900,system:'Você produz rascunhos para revisão humana. Responda em português do Brasil. Não afirme que enviou mensagens, alterou anúncios, acessou CRM, financeiro ou outros sistemas. Se faltarem dados, sinalize e não invente.',messages:[{role:'user',content:JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.title})}]})
+   body:JSON.stringify({model:aiModel,max_tokens:900,system:agentPrompt(agent),messages:[{role:'user',content:JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title})}]})
   });
   if(!response.ok){
    const errors={401:'Chave Anthropic inválida.',403:'A chave não tem permissão para executar o modelo.',404:'Modelo Anthropic indisponível para esta conta.',429:'Limite ou saldo da API Anthropic atingido.'};
@@ -128,7 +129,7 @@ async function executeWithAI(task){
   }
   const result=await response.json();
   const text=result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n').trim();
-  if(!text)throw Error('O provedor retornou uma resposta sem texto.');
+  if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
   task.status='completed';task.result=text.slice(0,12000);
   task.aiExecution={provider:'anthropic',model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
   log('task_completed','Texto de IA registrado para revisão: '+task.title);
@@ -169,10 +170,11 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
 app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!process.env.N8N_WEBHOOK_URL,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
- const {company,agentId,title}=req.body;
+ const {company,agentId,title,instructions}=req.body??{};
  const agent=agents.find(a=>a.id===Number(agentId));
  if(!agent||agent.company!==company||typeof title!=='string'||title.trim().length<4||title.length>250)return res.status(400).json({error:'Informe tarefa, empresa e agente válidos.'});
- const task={id:crypto.randomUUID(),title:title.trim(),company,agentId:agent.id,status:'pending',createdAt:new Date().toISOString(),result:null};
+ if(instructions!==undefined&&(typeof instructions!=='string'||instructions.length>8000||!instructions.trim()))return res.status(400).json({error:'A instrução deve ter entre 1 e 8.000 caracteres.'});
+ const task={id:crypto.randomUUID(),title:title.trim(),...(instructions===undefined?{}:{instructions:instructions.trim()}),company,agentId:agent.id,status:'pending',createdAt:new Date().toISOString(),result:null};
  store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);res.status(201).json(task);
 });
 app.post('/api/messages',(req,res)=>{
@@ -197,7 +199,7 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),15000);
  let response, outcome;
- try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{[headerName]:process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
+ try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{[headerName]:process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,...(task.instructions?{instructions:task.instructions}:{}),company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
  if(response.ok && process.env.N8N_WEBHOOK_TOKEN && response.headers.get('content-type')?.includes('application/json')){
   try{outcome=await response.json();}catch(error){if(controller.signal.aborted)throw error;}
  }
