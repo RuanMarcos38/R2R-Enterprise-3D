@@ -54,7 +54,7 @@ try{
  let pending=await call('/state');assert.equal(pending.data.tasks.find(task=>task.id===id).status,'pending','Não pode declarar execução sem webhook');
  assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'R&R Bronzeamento',text:'Preparar a campanha de dezembro'})).status,201);
  assert.equal((await call('/messages','POST',{fromCompany:'R&R Bronzeamento',toCompany:'R&R Bronzeamento',text:'Autocomunicação inválida'})).status,400);
- const stored=await call('/state');assert.equal(stored.data.tasks.length,1);assert.equal(stored.data.messages.length,1);assert(stored.data.events.length>=2);
+ const stored=await call('/state');assert.equal(stored.data.tasks.length,2);assert.equal(stored.data.tasks.find(task=>task.id===detailed.data.id).instructions,instruction);assert.equal(stored.data.messages.length,1);assert(stored.data.events.length>=2);
  assert(fs.existsSync(path.join(folder,'data.json')),'Persistência ausente');
  const rotatedPassword='senha-rotacionada-somente-ci';
  const rotation={currentPassword:'senha-teste-somente-ci',newPassword:rotatedPassword};
