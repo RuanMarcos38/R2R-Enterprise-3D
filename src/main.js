@@ -142,12 +142,30 @@ function populateAgents(){const company=document.getElementById('taskCompany').v
 function setView(next){view=next;for(const [key,id] of [['office','officeScene'],['tasks','tasksPage'],['messages','messagesPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
 async function submitTask(e){e.preventDefault();try{await api('/tasks','POST',{company:document.getElementById('taskCompany').value,agentId:Number(document.getElementById('taskAgent').value),title:document.getElementById('taskTitle').value});document.getElementById('taskTitle').value='';notify('Tarefa registrada com sucesso');await load();}catch(e){notify(e.message,true)}}
 async function submitMessage(e){e.preventDefault();try{await api('/messages','POST',{fromCompany:document.getElementById('fromCompany').value,toCompany:document.getElementById('toCompany').value,text:document.getElementById('messageText').value});document.getElementById('messageText').value='';notify('Comunicação registrada');await load();}catch(e){notify(e.message,true)}}
-async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='ai'){await api('/tasks/'+id+'/ai','POST',{});notify('Texto de IA gerado para revisão.')}else if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;const result=await api('/tasks/'+id+'/dispatch','POST',{});notify(result.status==='completed'?'Execução confirmada pelo n8n.':'Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){await load();notify(e.message,true)}}
+async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='ai'){await runTaskInOffice(id);notify('Texto de IA gerado para revisão.')}else if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;const result=await api('/tasks/'+id+'/dispatch','POST',{});notify(result.status==='completed'?'Execução confirmada pelo n8n.':'Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){await load();notify(e.message,true)}}
 async function enableAIRoutines(){
  if(!confirm('Ativar rotinas diárias? A primeira rotina usa crédito da API de IA.'))return;
  try{const result=await api('/ai/routines/enable','POST',{});await load();notify(result.task?.status==='failed'?result.task.result:result.task?'Primeira rotina executada.':'Rotinas diárias ativadas.',result.task?.status==='failed');}catch(error){notify(error.message,true);}
 }
-function statusText(s){return({pending:'Pendente',running:'Enviando',submitted:'Enviado ao n8n',failed:'Falha',completed:'Concluída'})[s]||s}
+async function runTaskInOffice(id){
+ let refreshing=false;
+ let followed=false;
+ const refresh=setInterval(async()=>{
+  if(refreshing)return;
+  refreshing=true;
+  try{
+   await load();
+   const task=state.tasks?.find(item=>String(item.id)===id);
+   if(followed||view!=='tasks'||!engine||task?.status!=='running')return;
+   followed=true;
+   setView('office');
+   engine.follow(task.agentId);
+  }finally{refreshing=false;}
+ },350);
+ try{await api('/tasks/'+id+'/ai','POST',{});}
+ finally{clearInterval(refresh);}
+}
+function statusText(s){return({pending:'Pendente',running:'Em execução',submitted:'Enviado ao n8n',failed:'Falha',completed:'Concluída'})[s]||s}
 function agentStatus(tasks){
  for(const status of ['running','pending','submitted','failed'])if(tasks.some(task=>task.status===status))return status;
  return tasks[0]?.status==='completed'?'completed':'idle';
@@ -263,7 +281,7 @@ function init3d(){
   bubble.hidden=true;
   bubble.style.cssText='position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:4px 7px;background:#101713;border:1px solid #83df83;color:#aeeda7;font:11px monospace;white-space:nowrap';
   mount.appendChild(bubble);
-  avatars.push({group,badgeMat:badge.material,bubble,agentId:agent.id,body,legs,arms,status:'idle',homeX:x,homeZ:z,changedAt:0});return group;
+  avatars.push({group,badgeMat:badge.material,bubble,agentId:agent.id,body,legs,arms,status:'idle',homeX:x,homeZ:z,changedAt:0,route:null});return group;
  }
  function desk(parent,x,z,agent,theme){box(parent,x,.46,z,1.6,.09,.72,'#ac8562');for(let side of [-.68,.68])box(parent,x+side,.21,z-.23,.08,.43,.09,'#394d60');box(parent,x,.77,z-.25,.57,.37,.06,'#122434');box(parent,x,.79,z-.205,.49,.27,.02,'#42a4d2');box(parent,x,.25,z+.55,.53,.13,.45,'#35485f');box(parent,x,.52,z+.08,.38,.026,.12,'#d9e3e5');box(parent,x+.33,.52,z+.09,.08,.025,.11,'#394454');box(parent,x-.53,.55,z-.12,.18,.09,.12,'#eee0c9');person(parent,x,z+.65,agent,theme);}
  units.forEach((company,i)=>{
@@ -366,6 +384,38 @@ function init3d(){
  signalLine.visible=false;scene.add(signalLine);
  let lastMessage=null,messagePath=null,messageAt=0,stopped=false;
  let messageParticipants=[];
+ function beginWalk(avatar,now){
+  const {homeX:x,homeZ:z}=avatar;
+  const side=x>3?-1:1;
+  const lane=x+1.35*side;
+  const corridor=3.5;
+  const points=[[x,z],[lane,z],[lane,corridor],[lane+.58*side,corridor],[lane,corridor],[lane,z],[x,z]];
+  const distance=points.slice(1).reduce((total,[px,pz],i)=>total+Math.hypot(px-points[i][0],pz-points[i][1]),0);
+  avatar.route={points,distance,startedAt:now};
+ }
+ function advanceWalk(avatar,now){
+  if(!avatar.route)return false;
+  const {points,distance,startedAt}=avatar.route;
+  let remaining=(now-startedAt)*.0025;
+  if(remaining>=distance){
+   avatar.group.position.set(avatar.homeX,.02,avatar.homeZ);
+   avatar.route=null;
+   return false;
+  }
+  for(let i=1;i<points.length;i++){
+   const [x,z]=points[i-1];
+   const dx=points[i][0]-x,dz=points[i][1]-z;
+   const span=Math.hypot(dx,dz);
+   if(remaining<=span){
+    const fraction=remaining/span;
+    avatar.group.position.set(x+dx*fraction,.02+Math.abs(Math.sin(remaining*12))* .034,z+dz*fraction);
+    avatar.group.rotation.y=Math.atan2(-dx,-dz);
+    return true;
+   }
+   remaining-=span;
+  }
+  return false;
+ }
  function draw(now=performance.now()){
   if(stopped)return;
   requestAnimationFrame(draw);
@@ -382,16 +432,18 @@ function init3d(){
    const participant=exchanging&&messageParticipants.includes(a);
    const headingOut=participant?Math.sin(Math.PI*Math.max(0,progress)):0;
    const wave=working||participant?Math.sin(time*8+Number(a.agentId)):0;
-   const workingInPlace=working&&!participant;
+   const walking=advanceWalk(a,now);
+   const workingInPlace=working&&!participant&&!walking;
+   const stride=Math.sin(time*12);
    const targetX=a.homeX+headingOut*.2;
    const targetZ=a.homeZ+headingOut*.77-(workingInPlace?.21:0);
-   a.group.position.x=THREE.MathUtils.lerp(a.group.position.x,targetX,.1);
+   if(!walking)a.group.position.x=THREE.MathUtils.lerp(a.group.position.x,targetX,.1);
    const justFinished=a.status==='completed'&&a.changedAt>0&&now-a.changedAt<1600&&!reducedMotion;
-   a.group.position.z=THREE.MathUtils.lerp(a.group.position.z,targetZ,.1);
-   a.group.rotation.y=THREE.MathUtils.lerp(a.group.rotation.y,headingOut*2.1,.14);
+   if(!walking)a.group.position.z=THREE.MathUtils.lerp(a.group.position.z,targetZ,.1);
+   if(!walking)a.group.rotation.y=THREE.MathUtils.lerp(a.group.rotation.y,headingOut*2.1,.14);
    a.body.rotation.x=workingInPlace?.13:0;
-   a.arms.forEach((arm,i)=>arm.rotation.x=workingInPlace?-.85+wave*.19*(i===0?1:-1):participant?wave*.47:justFinished?-.95:0);
-   a.legs.forEach((leg,i)=>leg.rotation.x=participant?wave*.35*(i===0?1:-1):0);
+   a.arms.forEach((arm,i)=>arm.rotation.x=walking?stride*.48*(i===0?1:-1):workingInPlace?-.85+wave*.19*(i===0?1:-1):participant?wave*.47:justFinished?-.95:0);
+   a.legs.forEach((leg,i)=>leg.rotation.x=walking?stride*.55*(i===0?-1:1):participant?wave*.35*(i===0?1:-1):0);
   }
   signalLine.visible=Boolean(floorSelect.value==='all'&&messagePath&&progress<1);
   signal.visible=signalLine.visible&&!reducedMotion;
@@ -423,13 +475,20 @@ function init3d(){
   renderer.setSize(mount.clientWidth,mount.clientHeight);
  }
  const observer=new ResizeObserver(resize);observer.observe(mount);floorSelect.value='0';focusFloor();draw();
- engine={resize,sync(tasks,messages){
+ engine={resize,follow(agentId){
+  const avatar=avatars.find(item=>item.agentId===agentId);
+  if(!avatar)return;
+  selected=agentId;
+  renderSelection();
+  floorSelect.value=String(floors.indexOf(avatar.group.parent));
+  focusFloor();
+ },sync(tasks,messages){
   currentTasks=tasks;
   updateOverlay();
   for(const a of avatars){
    const next=agentStatus(tasks.filter(task=>task.agentId===a.agentId));
    a.bubble.textContent=next==='running'?'EM EXECUÇÃO':'';
-   if(next!==a.status){if(a.status!=='idle')a.changedAt=performance.now();a.status=next;}
+   if(next!==a.status){if(next==='running'&&!reducedMotion)beginWalk(a,performance.now());if(a.status!=='idle')a.changedAt=performance.now();a.status=next;}
   }
   const latest=messages[0];
   if(lastMessage===null){lastMessage=latest?.id??'';return;}
