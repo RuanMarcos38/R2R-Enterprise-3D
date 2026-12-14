@@ -5,6 +5,23 @@ import './style.css';
 const companies=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento'];
 const colors=['#54b8ff','#edba7b','#ff9bb8'];
 const root=document.getElementById('app');
+const themeToggle=document.createElement('button');
+themeToggle.className='theme-toggle';
+themeToggle.type='button';
+themeToggle.setAttribute('aria-label','Alternar tema claro');
+document.body.appendChild(themeToggle);
+function applyTheme(theme){
+ const light=theme==='light';
+ document.documentElement.dataset.theme=light?'light':'dark';
+ themeToggle.setAttribute('aria-pressed',String(light));
+ themeToggle.textContent=light?'☾ Tema escuro':'☀ Tema claro';
+}
+applyTheme(localStorage.getItem('r2r-theme'));
+themeToggle.addEventListener('click',()=>{
+ const next=document.documentElement.dataset.theme==='light'?'dark':'light';
+ localStorage.setItem('r2r-theme',next);
+ applyTheme(next);
+});
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let token=sessionStorage.getItem('r2r-token')||'',state={agents:[],tasks:[],events:[],messages:[],integrations:{}},selected=1,view='office',engine=null,poll=null;
 async function api(url,method='GET',body=null){
@@ -246,7 +263,7 @@ function init3d(){
   bubble.hidden=true;
   bubble.style.cssText='position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:4px 7px;background:#101713;border:1px solid #83df83;color:#aeeda7;font:11px monospace;white-space:nowrap';
   mount.appendChild(bubble);
-  avatars.push({group,badgeMat:badge.material,bubble,agentId:agent.id,body,legs,arms,status:'idle',homeZ:z,changedAt:0});return group;
+  avatars.push({group,badgeMat:badge.material,bubble,agentId:agent.id,body,legs,arms,status:'idle',homeX:x,homeZ:z,changedAt:0});return group;
  }
  function desk(parent,x,z,agent,theme){box(parent,x,.46,z,1.6,.09,.72,'#ac8562');for(let side of [-.68,.68])box(parent,x+side,.21,z-.23,.08,.43,.09,'#394d60');box(parent,x,.77,z-.25,.57,.37,.06,'#122434');box(parent,x,.79,z-.205,.49,.27,.02,'#42a4d2');box(parent,x,.25,z+.55,.53,.13,.45,'#35485f');box(parent,x,.52,z+.08,.38,.026,.12,'#d9e3e5');box(parent,x+.33,.52,z+.09,.08,.025,.11,'#394454');box(parent,x-.53,.55,z-.12,.18,.09,.12,'#eee0c9');person(parent,x,z+.65,agent,theme);}
  units.forEach((company,i)=>{
@@ -348,25 +365,34 @@ function init3d(){
  const signalLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:'#6ddfff',transparent:true,opacity:.55}));
  signalLine.visible=false;scene.add(signalLine);
  let lastMessage=null,messagePath=null,messageAt=0,stopped=false;
+ let messageParticipants=[];
  function draw(now=performance.now()){
   if(stopped)return;
   requestAnimationFrame(draw);
   if(view!=='office')return;
   controls.update();
   const time=now/1000;
+  const progress=(now-messageAt)/4200;
+  const exchanging=Boolean(messagePath&&progress<1&&!reducedMotion);
   for(const a of avatars){
    const color=statusColors[a.status];
    a.badgeMat.color.set(a.agentId===selected&&a.status==='idle'?'#e7d68b':color);
    a.badgeMat.emissive.set(a.status==='idle'?'#111823':color);
    const working=a.status==='running'&&!reducedMotion;
-   const wave=working?Math.sin(time*8+a.agentId):0;
+   const participant=exchanging&&messageParticipants.includes(a);
+   const headingOut=participant?Math.sin(Math.PI*Math.max(0,progress)):0;
+   const wave=working||participant?Math.sin(time*8+Number(a.agentId)):0;
+   const workingInPlace=working&&!participant;
+   const targetX=a.homeX+headingOut*.2;
+   const targetZ=a.homeZ+headingOut*.77-(workingInPlace?.21:0);
+   a.group.position.x=THREE.MathUtils.lerp(a.group.position.x,targetX,.1);
    const justFinished=a.status==='completed'&&a.changedAt>0&&now-a.changedAt<1600&&!reducedMotion;
-   a.group.position.z=THREE.MathUtils.lerp(a.group.position.z,a.homeZ-(working ? .21 : 0),.1);
-   a.body.rotation.x=working?-.09:0;
-   a.arms.forEach((arm,i)=>arm.rotation.x=working?-.7+wave*.22*(i===0?1:-1):justFinished?-.95:0);
-   a.legs.forEach((leg,i)=>leg.rotation.x=wave*.13*(i===0?1:-1));
+   a.group.position.z=THREE.MathUtils.lerp(a.group.position.z,targetZ,.1);
+   a.group.rotation.y=THREE.MathUtils.lerp(a.group.rotation.y,headingOut*2.1,.14);
+   a.body.rotation.x=workingInPlace?.13:0;
+   a.arms.forEach((arm,i)=>arm.rotation.x=workingInPlace?-.85+wave*.19*(i===0?1:-1):participant?wave*.47:justFinished?-.95:0);
+   a.legs.forEach((leg,i)=>leg.rotation.x=participant?wave*.35*(i===0?1:-1):0);
   }
-  const progress=(now-messageAt)/4200;
   signalLine.visible=Boolean(floorSelect.value==='all'&&messagePath&&progress<1);
   signal.visible=signalLine.visible&&!reducedMotion;
   if(signal.visible)signal.position.copy(messagePath.getPoint(Math.max(0,progress)));
@@ -411,6 +437,11 @@ function init3d(){
   lastMessage=latest.id;
   const from=units.indexOf(latest.fromCompany),to=units.indexOf(latest.toCompany);
   if(from<0||to<0)return;
+  messageParticipants=[from,to].map(index=>{
+   const agentId=index===from?latest.fromAgentId:latest.toAgentId;
+   // A company-level message has no individual sender. Render only the signal in that case.
+   return avatars.find(avatar=>avatar.group.parent===floors[index]&&avatar.agentId===agentId);
+  }).filter(Boolean);
   const start=new THREE.Vector3(6.4,floors[from].position.y+.75,4.9),end=new THREE.Vector3(6.4,floors[to].position.y+.75,4.9);
   messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(8.4,(start.y+end.y)/2,7.3),end);
   signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
