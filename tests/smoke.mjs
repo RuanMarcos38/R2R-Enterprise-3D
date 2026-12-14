@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {agentPrompt,agentModel} from '../server/agents/index.js';
 import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -25,6 +26,18 @@ try{
  assert.equal((await call('/login','POST',{password:'errada'})).status,401);
  let logged=await call('/login','POST',{password:'senha-teste-somente-ci'});assert.equal(logged.status,200);token=logged.data.token;assert(token);
  let initial=await call('/state');assert.equal(initial.data.agents.length,24);
+ for(const agent of initial.data.agents){
+  const prompt=agentPrompt(agent);
+  assert(prompt.includes('['+agent.id+'] '+agent.name));
+  assert(prompt.includes(agent.company));
+  assert(prompt.includes('somente um rascunho'));
+ }
+ const models={AI_MODEL_COMPLEX:'complexo',AI_MODEL_DEFAULT:'padrão',AI_MODEL:'legado'};
+ assert.equal(agentModel(2,models),'complexo');
+ assert.equal(agentModel(3,models),'padrão');
+ assert.equal(agentModel(2,{AI_MODEL:'legado'}),'legado');
+ assert(agentPrompt(initial.data.agents[12]).includes('Cobrança respeitosa'));
+ assert(agentPrompt(initial.data.agents[20]).includes('Não dê orientação médica'));
  assert.equal(initial.data.integrations.n8n,false);
  assert.equal((await call('/tasks','POST',{title:'Tarefa válida de teste',company:'R&R Bronzeamento',agentId:2})).status,400,'Isolamento por empresa');
  let created=await call('/tasks','POST',{title:'Preparar roteiro comercial para clientes',company:'R2R Marketing Digital',agentId:2});assert.equal(created.status,201);
