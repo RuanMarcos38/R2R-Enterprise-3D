@@ -68,3 +68,6 @@ O prédio conserva as três empresas originais e a Presidência Digital e **ganh
 ### Testes
 
 O teste `node tests/smoke.mjs` confere o cadastro dos 34 agentes, separação das duas equipes, proteção das rotas, ingestão manual, cálculo de métricas, habilitação/desabilitação de simulações, limites, operação por analista bloqueada e proibição de ordens reais.
+
+### Monitor financeiro de leitura
+Configure no servidor TRADING_READONLY_SNAPSHOT_URL (HTTPS) e TRADING_READONLY_TOKEN (segredo somente leitura). O adaptador externo deve retornar JSON com asOf (ISO UTC), traders (agentId, currency BRL/USD, broker, turnover, exposure, realized, unrealized). Todos os valores devem estar na moeda da conta, líquidos de custos para P&L, com período diário consistente e atribuição exclusiva por operador, sem duplicar contas. O painel agrega somente registros recebidos, rejeita duplicatas e snapshots com mais de 60 segundos, e consulta a cada cinco segundos enquanto a interface está aberta. Sem adaptador configurado, mostra ausência de dados, não zeros. O adaptador específico da corretora não está incluído; a origem dos dados depende da integração externa. Não envia ordens.
