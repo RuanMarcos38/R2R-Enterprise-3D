@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {furnishArchitecture,detailAvatar} from './office/architecture.js';
 import './style.css';
 import {tradingPage,bindTrading,renderTrading,renderFinancial,financialLabel} from './trading/panel.js';
 
@@ -233,7 +234,7 @@ function init3d(){
   overlay.hidden=floorSelect.value==='facade'||company===tradingUnit;
   finance.hidden=company!==tradingUnit;
   if(!finance.hidden)renderFinancial(finance,tradingData,esc,true);
-  const visible=currentTasks.filter(task=>!company||task.company===company);
+  const visible=currentTasks.filter(task=>!company||task.company===(company==='Presidência Digital'?'Presidência':company));
   const active=visible.filter(task=>task.status==='running');
   const counts=visible.reduce((acc,task)=>({...acc,[task.status]:(acc[task.status]||0)+1}),{});
   overlayBody.textContent=[
@@ -292,6 +293,7 @@ function init3d(){
   bubble.hidden=true;
   bubble.style.cssText='position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:4px 7px;background:#101713;border:1px solid #83df83;color:#aeeda7;font:11px monospace;white-space:nowrap';
   mount.appendChild(bubble);
+  detailAvatar(THREE,group,agent);
   avatars.push({group,badgeMat:badge.material,bubble,agentId:agent.id,body,legs,arms,status:'idle',homeX:x,homeZ:z,changedAt:0,route:null});return group;
  }
  function desk(parent,x,z,agent,theme){box(parent,x,.46,z,1.6,.09,.72,'#ac8562');for(let side of [-.68,.68])box(parent,x+side,.21,z-.23,.08,.43,.09,'#394d60');box(parent,x,.77,z-.25,.57,.37,.06,'#122434');box(parent,x,.79,z-.205,.49,.27,.02,'#42a4d2');box(parent,x,.25,z+.55,.53,.13,.45,'#35485f');box(parent,x,.52,z+.08,.38,.026,.12,'#d9e3e5');box(parent,x+.33,.52,z+.09,.08,.025,.11,'#394454');box(parent,x-.53,.55,z-.12,.18,.09,.12,'#eee0c9');person(parent,x,z+.65,agent,theme);}
@@ -368,6 +370,28 @@ function init3d(){
  for(const x of [-.51,.51])pane(facade,x,1.45,5.02,.94,2.53,.06);
  for(const x of [-4.15,4.15])planter(facade,x,6.8);
  facade.visible=false;
+ // Procedural high-detail 3D layers remain editable from any camera direction.
+ furnishArchitecture(THREE,{scene,floors,facade,roof,units,tradingUnit});
+ const cameraBar=document.createElement('div');cameraBar.className='office-camera-bar';
+ cameraBar.setAttribute('role','group');cameraBar.setAttribute('aria-label','Ângulos da câmera 3D');
+ const viewpoints=[
+  ['Frente','front'],['Lateral','side'],['Fundos','rear'],['Superior','top'],['Interior','inside']
+ ];
+ let activeView='front';
+ const cameraButtons=[];
+ for(const [title,key] of viewpoints){
+  const btn=document.createElement('button');btn.type='button';btn.textContent=title;
+  btn.setAttribute('aria-label','Ver prédio: '+title.toLowerCase());
+  btn.className='office-camera-button';
+  btn.addEventListener('click',()=>{
+   activeView=key;
+   if(key==='inside'&&(floorSelect.value==='all'||floorSelect.value==='facade'))floorSelect.value='0';
+   else if(key!=='inside'&&floorSelect.value!=='all'&&floorSelect.value!=='facade')floorSelect.value='all';
+   focusFloor();
+  });
+  cameraBar.appendChild(btn);cameraButtons.push({btn,key});
+ }
+ mount.parentElement.insertBefore(cameraBar,mount);
  function focusFloor(){
   const all=floorSelect.value==='all';
   const exterior=floorSelect.value==='facade';
@@ -377,13 +401,22 @@ function init3d(){
   facade.visible=exterior;
   signal.visible=false;signalLine.visible=false;
   camera.zoom=1;
-  if(all){camera.position.set(27,27,38);controls.target.set(0,9,0);}
-  else if(exterior){camera.position.set(19,16,40);controls.target.set(0,9.2,1);}
-  else{
+  if(all||exterior){
+   controls.target.set(0,9,0);
+   if(activeView==='side')camera.position.set(42,19,0);
+   else if(activeView==='rear')camera.position.set(0,19,-42);
+   else if(activeView==='top')camera.position.set(22,49,23);
+   else camera.position.set(19,19,42);
+  } else{
    const y=floors[index].position.y;
-   camera.position.set(15,y+15,15);
    controls.target.set(0,y+1,0);
+   if(activeView==='side')camera.position.set(20,y+9,0);
+   else if(activeView==='rear')camera.position.set(0,y+11,-21);
+   else if(activeView==='top')camera.position.set(9,y+25,9);
+   else camera.position.set(16,y+12,20);
   }
+  cameraButtons.forEach(({btn,key})=>btn.setAttribute('aria-pressed',String(activeView===key)));
+  controls.maxPolarAngle=Math.PI*.485;
   controls.update();resize();updateOverlay();
  }
  floorSelect.addEventListener('change',focusFloor);
@@ -514,7 +547,7 @@ function init3d(){
   if(lastMessage===null){lastMessage=latest?.id??'';return;}
   if(!latest||latest.id===lastMessage)return;
   lastMessage=latest.id;
-  const from=units.indexOf(latest.fromCompany),to=units.indexOf(latest.toCompany);
+  const from=units.indexOf(latest.fromCompany==='Presidência'?'Presidência Digital':latest.fromCompany),to=units.indexOf(latest.toCompany==='Presidência'?'Presidência Digital':latest.toCompany);
   if(from<0||to<0)return;
   messageParticipants=[from,to].map(index=>{
    const agentId=index===from?latest.fromAgentId:latest.toAgentId;
@@ -525,6 +558,6 @@ function init3d(){
   messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(8.4,(start.y+end.y)/2,7.3),end);
   signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
   messageAt=performance.now();
- },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();mount.replaceChildren();}};
+ },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();cameraBar.remove();avatars.forEach(a=>a.bubble.remove());mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
