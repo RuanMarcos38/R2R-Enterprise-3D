@@ -122,7 +122,7 @@ async function executeWithAI(task){
  task.status='running';task.executor=aiProvider;task.result=null;
  log('task_running','Executando com IA: '+task.title);
  try{
-  const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title});
+  const input=JSON.stringify({empresa:agent.company,funcao:agent.role,titulo:task.title,tarefa:task.instructions??task.title});
   const instructions=agentPrompt(agent);
   const response=aiProvider==='openai'
    ?await openaiDraft({key:aiKey,model:aiModel,instructions,input})
@@ -142,6 +142,7 @@ async function executeWithAI(task){
   if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
   task.status='completed';task.result=text.slice(0,12000);
   task.aiExecution={provider:aiProvider,model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
+  delegate(task);
   log('task_completed','Texto de IA registrado para revisão: '+task.title);
   return 200;
  }catch(error){
@@ -151,6 +152,40 @@ async function executeWithAI(task){
   return [401,403,404,429].includes(error.providerStatus)?error.providerStatus:502;
  }
 }
+const delegationEnabled=process.env.R2R_CEO_DELEGATION==='true';
+function recipients(task){
+ if(task.agentId!==1)return [];
+ const match=/^delegar (todos|[0-9]+(?:, *[0-9]+)*):\s*\S/i.exec(task.title);
+ if(!match)return [];
+ if(match[1].toLowerCase()==='todos')return agents.slice(1);
+ const ids=new Set(match[1].split(',').map(Number));
+ const selected=agents.slice(1).filter(agent=>ids.has(agent.id));
+ return selected.length===ids.size?selected:[];
+}
+function delegate(task){
+ if(!delegationEnabled||task.executor!=='openai'||!task.aiExecution?.id)return;
+ for(const agent of recipients(task)){
+  if(store.tasks.some(t=>t.parentId===task.id&&t.agentId===agent.id))continue;
+  store.tasks.unshift({
+   id:crypto.randomUUID(),parentId:task.id,agentId:agent.id,company:agent.company,
+   title:(agent.name+' — '+task.title.slice(task.title.indexOf(':')+1).trim()).slice(0,250),
+   instructions:('Prepare sua contribuição interna como '+agent.role+'. Sem ações externas. Pedido: '+task.title+'\n'+(task.instructions||'')+'\nPlano do CEO: '+task.result).slice(0,8000),
+   status:'pending',createdAt:new Date().toISOString(),result:null
+  });
+ }
+}
+let processing=false;
+async function processDelegation(){
+ if(processing||aiProvider!=='openai'||aiBlock())return;
+ const next=store.tasks.findLast(t=>t.parentId&&t.status==='pending'&&
+  store.tasks.some(p=>p.id===t.parentId&&p.status==='completed'&&p.aiExecution?.id));
+ if(!next)return;
+ processing=true;
+ try{await executeWithAI(next)}finally{processing=false}
+}
+if(delegationEnabled)setInterval(()=>{
+ processDelegation().catch(()=>console.error('Falha ao processar delegação do CEO'));
+},15000).unref();
 async function runDaily(){
  const today=day();
  if(!routinesAllowed||!store.aiRoutines?.enabled||store.aiRoutines.lastDate===today||aiBlock())return null;
@@ -178,7 +213,7 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
  return res.status(status).json(status===200?task:{error:task.result,task});
 });
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
-app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!process.env.N8N_WEBHOOK_URL,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
+app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:Boolean(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN?.trim()),ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
  const {company,agentId,title,instructions}=req.body??{};
  const agent=agents.find(a=>a.id===Number(agentId));
@@ -198,6 +233,8 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const task=store.tasks.find(t=>t.id===req.params.id);
  if(!task)return res.status(404).json({error:'Tarefa não encontrada'});
  if(!['pending','failed'].includes(task.status))return res.status(409).json({error:'Tarefa já encaminhada'});
+ if(task.parentId)return res.status(409).json({error:'Delegação interna restrita à IA.'});
+ if(!process.env.N8N_WEBHOOK_TOKEN?.trim())return res.status(503).json({error:'Configure o token do n8n.'});
  const address=process.env.N8N_WEBHOOK_URL;
  const headerName=process.env.N8N_WEBHOOK_HEADER?.toLowerCase()||'x-r2r-token';
  if(!['x-r2r-token','x-sdr-token'].includes(headerName))return res.status(503).json({error:'Cabeçalho de autenticação do webhook inválido'});
