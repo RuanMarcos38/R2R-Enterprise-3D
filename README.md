@@ -71,3 +71,11 @@ O teste `node tests/smoke.mjs` confere o cadastro dos 34 agentes, separação da
 
 ### Monitor financeiro de leitura
 Configure no servidor TRADING_READONLY_SNAPSHOT_URL (HTTPS) e TRADING_READONLY_TOKEN (segredo somente leitura). O adaptador externo deve retornar JSON com asOf (ISO UTC), traders (agentId, currency BRL/USD, broker, turnover, exposure, realized, unrealized). Todos os valores devem estar na moeda da conta, líquidos de custos para P&L, com período diário consistente e atribuição exclusiva por operador, sem duplicar contas. O painel agrega somente registros recebidos, rejeita duplicatas e snapshots com mais de 60 segundos, e consulta a cada cinco segundos enquanto a interface está aberta. Sem adaptador configurado, mostra ausência de dados, não zeros. O adaptador específico da corretora não está incluído; a origem dos dados depende da integração externa. Não envia ordens.
+
+## Arquitetura 3D aprimorada — dezembro de 2026
+
+O menu **Escritório 3D** incorpora decoração tridimensional própria em `src/office/architecture.js`: fachada com montantes metálicos, painéis de vidro, andares completos, mobiliário e plantas, iluminação cenográfica, cobertura, escritório de presidência no **5º piso** e mesa de Trading no **4º piso**. A câmera permite perspectivas frontal, lateral, fundos, superior e interior; os 34 personagens recebem detalhes individuais, permanecendo selecionáveis e sincronizados com as tarefas da API. Toda a alteração é visual, sem migrações de banco, troca de credenciais ou automação de operações.
+
+**Limites atuais:** o módulo utiliza geometria procedural Three.js e materiais físicos estilizados, **não** modelos escaneados de pessoas nem a fotografia 2D convertida em modelo 3D fotorrealista. A imagem aprovada é referência de design, não uma textura panorâmica válida para todos os ângulos. A validação em produção exige redeploy pelo EasyPanel vinculado à `main`, preservação do volume `/app/state` e teste manual de WebGL no navegador real. Os botões de câmera não representam uma fotografia 360° capturada.
+
+Para testar localmente: `npm install && npm run build && node tests/office.mjs && node tests/smoke.mjs`.
