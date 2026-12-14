@@ -16,3 +16,4 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: node tests/smoke.mjs
+      - run: node tests/office.mjs
