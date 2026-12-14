@@ -43,10 +43,15 @@ try{
  let created=await call('/tasks','POST',{title:'Preparar roteiro comercial para clientes',company:'R2R Marketing Digital',agentId:2});assert.equal(created.status,201);
  assert.equal(created.data.status,'pending');
  const id=created.data.id;
+ const instruction='Instrução interna com resultado esperado. '.repeat(35).trim();
+ const detailed=await call('/tasks','POST',{title:'Validação de instruções',instructions:instruction,company:'Presidência',agentId:1});
+ assert.equal(detailed.status,201);
+ assert.equal(detailed.data.instructions,instruction);
+ assert.equal((await call('/tasks','POST',{title:'Instrução inválida',instructions:'x'.repeat(8001),company:'Presidência',agentId:1})).status,400);
  assert.equal((await call('/tasks/'+id+'/ai','POST',{})).status,503);
  assert.equal((await call('/ai/routines/enable','POST',{})).status,403);
  assert.equal((await call('/tasks/'+id+'/dispatch','POST',{})).status,503);
- let pending=await call('/state');assert.equal(pending.data.tasks[0].status,'pending','Não pode declarar execução sem webhook');
+ let pending=await call('/state');assert.equal(pending.data.tasks.find(task=>task.id===id).status,'pending','Não pode declarar execução sem webhook');
  assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'R&R Bronzeamento',text:'Preparar a campanha de dezembro'})).status,201);
  assert.equal((await call('/messages','POST',{fromCompany:'R&R Bronzeamento',toCompany:'R&R Bronzeamento',text:'Autocomunicação inválida'})).status,400);
  const stored=await call('/state');assert.equal(stored.data.tasks.length,1);assert.equal(stored.data.messages.length,1);assert(stored.data.events.length>=2);
