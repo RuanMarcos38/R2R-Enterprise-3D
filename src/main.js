@@ -196,15 +196,16 @@ function update(){
 }
 function populateAgentsPreserve(){const el=document.getElementById('taskAgent'),old=el.value;populateAgents();if([...el.options].some(o=>o.value===old))el.value=old;}
 function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);const status=agentStatus(tasks);document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(status==='idle'?'Ocioso':statusText(status))+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id);setView('tasks')};}
+const displayNames=["Rafael","Mariana","Lucas","Camila","Bruno","Isabela","Gabriel","Juliana","Felipe","Renata","André","Patrícia","Diego","Larissa","Marcelo","Beatriz","Thiago","Carolina","Eduardo","Fernanda","Gustavo","Aline","Ricardo","Daniel","Vinícius","Sofia","Leonardo","Amanda","Henrique","Natália","Pedro","Clara","Matheus","Bianca"];
 function init3d(){
  const mount=document.getElementById('viewport');const scene=new THREE.Scene();scene.background=new THREE.Color('#b4cce0');scene.fog=new THREE.Fog('#b4cce0',62,110);
  const camera=new THREE.OrthographicCamera(-16,16,10,-10,.1,140);camera.position.set(24,21,34);
- const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false});renderer.setPixelRatio(.72);renderer.domElement.style.imageRendering='pixelated';renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;mount.appendChild(renderer.domElement);
- scene.add(new THREE.HemisphereLight('#ecf6ff','#857c70',2.15));const sun=new THREE.DirectionalLight('#fff2dc',2.65);sun.position.set(-9,24,15);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-32;sun.shadow.camera.right=32;sun.shadow.camera.top=32;sun.shadow.camera.bottom=-32;scene.add(sun);
+ const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.domElement.style.imageRendering='auto';renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;mount.appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight('#ecf6ff','#857c70',2.15));const sun=new THREE.DirectionalLight('#fff2dc',2.65);sun.position.set(-9,24,15);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-32;sun.shadow.camera.right=32;sun.shadow.camera.top=32;sun.shadow.camera.bottom=-32;scene.add(sun);
  const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.target.set(0,7,0);controls.minZoom=.62;controls.maxZoom=3;controls.maxPolarAngle=Math.PI/2.05;
  const material=color=>new THREE.MeshStandardMaterial({color,roughness:.67});
  function box(parent,x,y,z,w,h,d,color,cast=true){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material(color));mesh.position.set(x,y,z);mesh.castShadow=cast;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
- function label(parent,text,x,y,z,color='#fff',width=7,height=.7){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=100;const ctx=canvas.getContext('2d');ctx.clearRect(0,0,1024,100);ctx.font='bold 49px Arial';ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(text,512,67,970);const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;const plane=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));plane.position.set(x,y,z);parent.add(plane);}
+ function label(parent,text,x,y,z,color='#fff',width=7,height=.7){const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=200;const ctx=canvas.getContext('2d');ctx.clearRect(0,0,2048,200);ctx.font='bold 98px Arial';ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(text,1024,134,1940);const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;const plane=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));plane.position.set(x,y,z);parent.add(plane);}
  box(scene,0,-.34,0,70,.3,56,'#192a39',false);
  box(scene,0,-.12,0,26,.22,16,'#405364',false);
  box(scene,0,-.01,9,7,.1,4,'#637589',false);
@@ -212,7 +213,7 @@ function init3d(){
  const floorPitch=3.65;
  const facade=new THREE.Group();
  scene.add(facade);
- const units=[...companies,'Presidência Digital',tradingUnit];
+ const units=[...companies,tradingUnit,'Presidência Digital'];
  const floorSelect=document.getElementById('officeFloor');
  const overlay=document.createElement('aside');
  overlay.setAttribute('aria-label','Atividade do pavimento');
@@ -225,7 +226,7 @@ function init3d(){
  overlayBody.style.cssText='padding:8px;white-space:pre-line;overflow-wrap:anywhere';
  overlay.append(overlayHeader,overlayBody);
  mount.style.position='relative';
- mount.appendChild(overlay);
+ mount.parentElement.insertBefore(overlay,mount);overlay.style.position='relative';overlay.style.top='auto';overlay.style.left='auto';overlay.style.width='100%';overlay.style.font='13px system-ui';
  let currentTasks=[];
  function updateOverlay(){
   const company=units[Number(floorSelect.value)];
@@ -249,7 +250,7 @@ function init3d(){
   parent.add(mesh);
  }
  function sculpt(parent,color,x,y,z,sx,sy,sz){
-  const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,16,12),material(color));
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,32,24),material(color));
   mesh.position.set(x,y,z);mesh.scale.set(sx,sy,sz);
   mesh.castShadow=true;parent.add(mesh);return mesh;
  }
@@ -266,7 +267,9 @@ function init3d(){
   sculpt(body,'#f7f0e6',0,.66,-.68,.42,.25,.24);
   sculpt(group,complexion,0,1.195,0,.067,.089,.062);
   sculpt(group,complexion,0,1.34,0,.129,.173,.122);
-  sculpt(group,['#322925','#231f20','#593c2d'][agent.id%3]||'#382a26',0,1.425,.024,.135,.105,.132);
+  const hair=['#322925','#231f20','#593c2d'][agent.id%3];
+  sculpt(group,hair,0,1.425,.024,.135,.105,.132);
+  if([2,4,6,8,10,12,14,16,18,20,22,26,28,30,32,34].includes(agent.id))sculpt(group,hair,0,1.25,.105,.139,.24,.085);
   for(const side of [-1,1]){
    sculpt(group,complexion,side*.126,1.332,0,.022,.039,.026);
    sculpt(group,'#40332e',side*.047,1.356,-.111,.018,.008,.006);
@@ -298,16 +301,17 @@ function init3d(){
   floor.position.y=y;
   scene.add(floor);
   floors.push(floor);
-  const accent=colors[i]||(i===4?'#65d1b7':'#d6dfe9');
-  const executive=i===3;
-  const trading=i===4;
+  const accent=colors[i]||(i===3?'#65d1b7':'#d6dfe9');
+  const executive=company==='Presidência Digital';
+  const trading=company===tradingUnit;
   floorSelect.add(new Option(`${i+1}º piso · ${company}`,String(i)));
   box(floor,0,-.15,0,17,.3,10,'#536576');
   box(floor,0,.015,0,16.65,.03,9.65,executive?'#9b7760':trading?'#a8beb7':['#c2a786','#a7b7b0','#c4a5aa'][i]);
   box(floor,0,-.13,5.02,16.95,.07,.045,accent);
   box(floor,0,1.56,-4.85,16.8,3.15,.16,'#ede3d4');
   box(floor,-7.35,1.56,-1.2,1.9,3.12,6.95,'#405568');
-  box(floor,0,2.73,-4.69,9,.72,.08,'#172838');
+  box(floor,0,2.73,-4.69,11,.72,.08,'#172838');
+  for(const x of [-4,0,4])box(floor,x,3.06,0,2.6,.045,.12,'#fff8e8',false);
   label(floor,company.toUpperCase(),0,2.73,-4.61,accent);
   label(floor,String(i+1).padStart(2,'0'),-7.35,2.22,2.32,accent);
   for(const x of [-8.4,8.4]){
@@ -460,9 +464,13 @@ function init3d(){
   if(signal.visible)signal.position.copy(messagePath.getPoint(Math.max(0,progress)));
   renderer.render(scene,camera);
   for(const avatar of avatars){
-   const isTrader=tradingData.team?.some(a=>a.id===avatar.agentId&&a.team==='operations')&&floorSelect.value==='4';
+   const isTrader=tradingData.team?.some(a=>a.id===avatar.agentId&&a.team==='operations')&&floorSelect.value===String(units.indexOf(tradingUnit));
    if(isTrader){const label=financialLabel(tradingData,avatar.agentId);avatar.bubble.textContent=label.text;avatar.bubble.style.color=label.color;avatar.bubble.style.whiteSpace='pre-line';avatar.bubble.style.fontSize='12px';}
-   const show=(isTrader||avatar.status==='running')&&avatar.group.parent.visible&&!facade.visible;
+   const focused=floorSelect.value!=='all'&&floorSelect.value!=='facade';
+   const name=displayNames[avatar.agentId-1]||'Agente '+avatar.agentId;
+   avatar.bubble.textContent=name+(isTrader?'\n'+financialLabel(tradingData,avatar.agentId).text:avatar.status==='running'?' · Em execução':'');
+   avatar.bubble.style.whiteSpace='pre-line';avatar.bubble.style.fontFamily='system-ui';avatar.bubble.style.fontSize='12px';
+   const show=(focused||avatar.status==='running')&&avatar.group.parent.visible&&!facade.visible;
    avatar.bubble.hidden=!show;
    if(!show)continue;
    const projected=avatar.group.getWorldPosition(bubblePoint);
@@ -517,6 +525,6 @@ function init3d(){
   messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(8.4,(start.y+end.y)/2,7.3),end);
   signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
   messageAt=performance.now();
- },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();mount.replaceChildren();}};
+ },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
