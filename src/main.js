@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {createPhotographicOffice} from './office/photographic-view.js';
+import {createArchvizMeshStage} from './office/model-stage.js';
 import {furnishArchitecture,detailAvatar} from './office/architecture.js';
 import './style.css';
 import {tradingPage,bindTrading,renderTrading,renderFinancial,financialLabel} from './trading/panel.js';
@@ -398,6 +399,7 @@ function init3d(){
   onFloor(index){activeView='inside';floorSelect.value=String(index);focusFloor();},
   onAgent(agentId){selected=agentId;renderSelection();}
  });
+ const meshOffice=createArchvizMeshStage(THREE,{scene,floors,roof,facade,mount});
  function focusFloor(){
   const all=floorSelect.value==='all';
   const exterior=floorSelect.value==='facade';
@@ -425,6 +427,7 @@ function init3d(){
   controls.maxPolarAngle=Math.PI*.485;
   controls.update();resize();updateOverlay();
   photoOffice.setMode(activeView,floorSelect.value);
+  meshOffice.setMode(activeView,floorSelect.value);
  }
  floorSelect.addEventListener('change',()=>{activeView=/^[0-4]$/.test(floorSelect.value)?'inside':'front';focusFloor();});
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
@@ -565,6 +568,6 @@ function init3d(){
   messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(8.4,(start.y+end.y)/2,7.3),end);
   signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
   messageAt=performance.now();
- },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();cameraBar.remove();photoOffice.dispose();avatars.forEach(a=>a.bubble.remove());mount.replaceChildren();}};
+ },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();cameraBar.remove();photoOffice.dispose();meshOffice.dispose();avatars.forEach(a=>a.bubble.remove());mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
