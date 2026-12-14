@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {createPhotographicOffice} from './office/photographic-view.js';
 import {furnishArchitecture,detailAvatar} from './office/architecture.js';
 import './style.css';
 import {tradingPage,bindTrading,renderTrading,renderFinancial,financialLabel} from './trading/panel.js';
@@ -392,6 +393,11 @@ function init3d(){
   cameraBar.appendChild(btn);cameraButtons.push({btn,key});
  }
  mount.parentElement.insertBefore(cameraBar,mount);
+ const photoOffice=createPhotographicOffice({
+  mount,floorSelect,units,agents:state.agents,
+  onFloor(index){activeView='inside';floorSelect.value=String(index);focusFloor();},
+  onAgent(agentId){selected=agentId;renderSelection();}
+ });
  function focusFloor(){
   const all=floorSelect.value==='all';
   const exterior=floorSelect.value==='facade';
@@ -418,8 +424,9 @@ function init3d(){
   cameraButtons.forEach(({btn,key})=>btn.setAttribute('aria-pressed',String(activeView===key)));
   controls.maxPolarAngle=Math.PI*.485;
   controls.update();resize();updateOverlay();
+  photoOffice.setMode(activeView,floorSelect.value);
  }
- floorSelect.addEventListener('change',focusFloor);
+ floorSelect.addEventListener('change',()=>{activeView=/^[0-4]$/.test(floorSelect.value)?'inside':'front';focusFloor();});
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
  renderer.domElement.addEventListener('pointerdown',e=>down={x:e.clientX,y:e.clientY});
  renderer.domElement.addEventListener('pointerup',e=>{if(facade.visible||!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)return;const rect=renderer.domElement.getBoundingClientRect();pointer.x=(e.clientX-rect.left)/rect.width*2-1;pointer.y=-(e.clientY-rect.top)/rect.height*2+1;ray.setFromCamera(pointer,camera);for(const hit of ray.intersectObjects(scene.children,true)){let n=hit.object;while(n&&!n.userData.agentId)n=n.parent;if(n?.userData.agentId&&n.parent.visible){selected=n.userData.agentId;renderSelection();return;}}});
@@ -495,7 +502,7 @@ function init3d(){
   signalLine.visible=Boolean(floorSelect.value==='all'&&messagePath&&progress<1);
   signal.visible=signalLine.visible&&!reducedMotion;
   if(signal.visible)signal.position.copy(messagePath.getPoint(Math.max(0,progress)));
-  renderer.render(scene,camera);
+  if(!photoOffice.isVisible())renderer.render(scene,camera);
   for(const avatar of avatars){
    const isTrader=tradingData.team?.some(a=>a.id===avatar.agentId&&a.team==='operations')&&floorSelect.value===String(units.indexOf(tradingUnit));
    if(isTrader){const label=financialLabel(tradingData,avatar.agentId);avatar.bubble.textContent=label.text;avatar.bubble.style.color=label.color;avatar.bubble.style.whiteSpace='pre-line';avatar.bubble.style.fontSize='12px';}
@@ -503,7 +510,7 @@ function init3d(){
    const name=displayNames[avatar.agentId-1]||'Agente '+avatar.agentId;
    avatar.bubble.textContent=name+(isTrader?'\n'+financialLabel(tradingData,avatar.agentId).text:avatar.status==='running'?' · Em execução':'');
    avatar.bubble.style.whiteSpace='pre-line';avatar.bubble.style.fontFamily='system-ui';avatar.bubble.style.fontSize='12px';
-   const show=(focused||avatar.status==='running')&&avatar.group.parent.visible&&!facade.visible;
+   const show=!photoOffice.isVisible()&&(focused||avatar.status==='running')&&avatar.group.parent.visible&&!facade.visible;
    avatar.bubble.hidden=!show;
    if(!show)continue;
    const projected=avatar.group.getWorldPosition(bubblePoint);
@@ -527,14 +534,14 @@ function init3d(){
   camera.updateProjectionMatrix();
   renderer.setSize(mount.clientWidth,mount.clientHeight);
  }
- const observer=new ResizeObserver(resize);observer.observe(mount);floorSelect.value='0';focusFloor();draw();
+ const observer=new ResizeObserver(resize);observer.observe(mount);floorSelect.value='all';activeView='front';focusFloor();draw();
  engine={resize,follow(agentId){
   const avatar=avatars.find(item=>item.agentId===agentId);
   if(!avatar)return;
   selected=agentId;
   renderSelection();
   floorSelect.value=String(floors.indexOf(avatar.group.parent));
-  focusFloor();
+  activeView='inside';focusFloor();
  },sync(tasks,messages){
   currentTasks=tasks;
   updateOverlay();
@@ -558,6 +565,6 @@ function init3d(){
   messagePath=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(8.4,(start.y+end.y)/2,7.3),end);
   signalLine.geometry.dispose();signalLine.geometry=new THREE.BufferGeometry().setFromPoints(messagePath.getPoints(32));
   messageAt=performance.now();
- },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();cameraBar.remove();avatars.forEach(a=>a.bubble.remove());mount.replaceChildren();}};
+ },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();cameraBar.remove();photoOffice.dispose();avatars.forEach(a=>a.bubble.remove());mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
