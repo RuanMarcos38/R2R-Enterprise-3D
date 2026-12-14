@@ -15,10 +15,23 @@ async function api(url,method='GET',body=null){
 }
 function notify(text,bad=false){const el=document.getElementById('notice');if(!el)return;el.textContent=text;el.className='notice '+(bad?'bad':'good');setTimeout(()=>{if(el.textContent===text)el.className='notice hidden'},6500);}
 function bindPasswordVisibility(button,input){
+ const field=document.createElement('div');
+ field.className='password-field';
+ input.before(field);
+ field.append(input,button);
+ button.classList.add('password-eye');
+ button.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/><path class="password-eye-slash" d="M4 4l16 16"/></svg>';
+ function sync(){
+  const visible=input.type==='text';
+  const label=visible?'Ocultar senha':'Mostrar senha';
+  button.setAttribute('aria-label',label);
+  button.setAttribute('aria-pressed',String(visible));
+  button.title=label;
+ }
+ sync();
  button.addEventListener('click',()=>{
-  const visible=input.type==='password';
-  input.type=visible?'text':'password';
-  button.textContent=visible?'Ocultar senha':'Mostrar senha';
+  input.type=input.type==='password'?'text':'password';
+  sync();
  });
 }
 function loginScreen(){if(poll)clearInterval(poll);if(engine){engine.dispose();engine=null}
