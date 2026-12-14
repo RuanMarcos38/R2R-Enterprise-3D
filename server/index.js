@@ -13,6 +13,22 @@ fs.mkdirSync(folder,{recursive:true});
 const file=path.join(folder,'data.json');
 const passwordFile=path.join(folder,'.app-password');
 if(fs.existsSync(passwordFile))process.env.APP_PASSWORD=fs.readFileSync(passwordFile,'utf8');
+const resetFile=path.join(folder,'.password-reset.json');
+const requestPattern=/^[a-f0-9]{32}$/;
+const resetDigest=(id,code)=>crypto.createHash('sha256').update(id+':'+code).digest('hex');
+function writePrivateFile(target,value){
+ const temporary=target+'.'+crypto.randomUUID()+'.tmp';
+ try{fs.writeFileSync(temporary,value,{mode:0o600,flag:'wx'});fs.renameSync(temporary,target);}
+ catch(error){try{fs.unlinkSync(temporary);}catch{}throw error;}
+}
+if(process.argv[2]==='--issue-reset-code'){
+ const requestId=process.argv[3];
+ if(!requestPattern.test(requestId??'')){console.error('Informe o identificador de solicitação da tela de login.');process.exit(1);}
+ const code=crypto.randomBytes(32).toString('base64url');
+ writePrivateFile(resetFile,JSON.stringify({requestId,digest:resetDigest(requestId,code),expiresAt:Date.now()+15*60*1000}));
+ console.log(code);
+ process.exit(0);
+}
 const departments=[
  ['CEO Digital','Presidência','Direção estratégica'],
  ['Gerente de Marketing','R2R Marketing Digital','Coordenação'],['Prospector','R2R Marketing Digital','Prospecção'],['Consultor Comercial','R2R Marketing Digital','Vendas'],['Gestor Meta Ads','R2R Marketing Digital','Meta Ads'],['Gestor Google Ads','R2R Marketing Digital','Google Ads'],['Designer','R2R Marketing Digital','Design'],['Produtor de Conteúdo','R2R Marketing Digital','Conteúdo'],['Especialista SEO','R2R Marketing Digital','SEO'],['Engenheiro de Software','R2R Marketing Digital','Desenvolvimento'],['Especialista em IA','R2R Marketing Digital','Automação'],
@@ -35,6 +51,34 @@ app.post('/api/login',(req,res)=>{
  sessions.set(token,Date.now()+8*60*60*1000);
  res.json({token});
 });
+function validNewPassword(password){
+ return typeof password==='string'&&password.length>=16&&password.length<=128&&password.trim()===password&&!/[\u0000-\u001f\u007f]/.test(password)&&!equal(password,process.env.APP_PASSWORD??'');
+}
+function invalidNewPassword(res){
+ return res.status(400).json({error:'Use uma senha nova de 16 a 128 caracteres, sem espaços nas extremidades.'});
+}
+function saveNewPassword(password,res){
+ try{writePrivateFile(passwordFile,password);}
+ catch{return res.status(503).json({error:'Não foi possível salvar a senha no armazenamento persistente.'});}
+ process.env.APP_PASSWORD=password;
+ sessions.clear();
+ return res.json({ok:true});
+}
+app.post('/api/password/reset/request',(_req,res)=>{
+ res.set('Cache-Control','no-store').status(201).json({requestId:crypto.randomBytes(16).toString('hex')});
+});
+app.post('/api/password/reset',(req,res)=>{
+ const {requestId,code,newPassword}=req.body||{};
+ res.set('Cache-Control','no-store');
+ const invalid=()=>res.status(403).json({error:'Código inválido, expirado ou já utilizado.'});
+ if(typeof requestId!=='string'||!requestPattern.test(requestId)||typeof code!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(code))return invalid();
+ let reset;
+ try{reset=JSON.parse(fs.readFileSync(resetFile,'utf8'));}catch{return invalid();}
+ if(reset?.requestId!==requestId||typeof reset.digest!=='string'||!Number.isFinite(reset.expiresAt)||reset.expiresAt<=Date.now()||!equal(reset.digest,resetDigest(requestId,code)))return invalid();
+ if(!validNewPassword(newPassword))return invalidNewPassword(res);
+ try{fs.unlinkSync(resetFile);}catch{return invalid();}
+ return saveNewPassword(newPassword,res);
+});
 app.use('/api',(req,res,next)=>{
  const token=(req.get('authorization')||'').replace(/^Bearer /,'');
  const expires=sessions.get(token);
@@ -44,18 +88,8 @@ app.use('/api',(req,res,next)=>{
 app.post('/api/password',(req,res)=>{
  const {currentPassword,newPassword}=req.body||{};
  if(typeof currentPassword!=='string'||!process.env.APP_PASSWORD||!equal(currentPassword,process.env.APP_PASSWORD))return res.status(403).json({error:'Senha atual inválida.'});
- if(typeof newPassword!=='string'||newPassword.length<16||newPassword.length>128||newPassword.trim()!==newPassword||/[\u0000-\u001f\u007f]/.test(newPassword)||equal(newPassword,currentPassword))return res.status(400).json({error:'Use uma senha nova de 16 a 128 caracteres, sem espaços nas extremidades.'});
- const temporary=passwordFile+'.'+crypto.randomUUID()+'.tmp';
- try{
-  fs.writeFileSync(temporary,newPassword,{mode:0o600,flag:'wx'});
-  fs.renameSync(temporary,passwordFile);
- }catch(error){
-  try{fs.unlinkSync(temporary);}catch{}
-  return res.status(503).json({error:'Não foi possível salvar a senha no armazenamento persistente.'});
- }
- process.env.APP_PASSWORD=newPassword;
- sessions.clear();
- res.json({ok:true});
+ if(!validNewPassword(newPassword))return invalidNewPassword(res);
+ return saveNewPassword(newPassword,res);
 });
 app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!process.env.N8N_WEBHOOK_URL,whatsapp:false,crm:false,ads:false},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{

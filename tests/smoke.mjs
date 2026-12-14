@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import fs from 'node:fs';
@@ -48,6 +48,25 @@ try{
  const passwordFile=path.join(folder,'.app-password');
  assert.equal(fs.readFileSync(passwordFile,'utf8'),rotatedPassword);
  assert.equal(fs.statSync(passwordFile).mode&0o777,0o600);
+ const recoveryRequest=await call('/password/reset/request','POST',{},'');
+ assert.equal(recoveryRequest.status,201);
+ const {requestId}=recoveryRequest.data;
+ assert.match(requestId,/^[a-f0-9]{32}$/);
+ const issue=spawnSync(process.execPath,['server/index.js','--issue-reset-code',requestId],{env:{...process.env,DATA_DIR:folder},encoding:'utf8'});
+ assert.equal(issue.status,0,issue.stderr);
+ const code=issue.stdout.trim();
+ assert.match(code,/^[A-Za-z0-9_-]{43}$/);
+ const recovery={requestId,code,newPassword:'nova-senha-recuperada-somente-ci'};
+ const active=(await call('/login','POST',{password:rotatedPassword},'')).data.token;
+ assert.equal((await call('/password/reset','POST',{...recovery,code:'a'.repeat(43)},'')).status,403);
+ assert.equal((await call('/password/reset','POST',{...recovery,newPassword:'curta'},'')).status,400);
+ assert.equal((await call('/password/reset','POST',recovery,'')).status,200);
+ assert.equal((await call('/password/reset','POST',recovery,'')).status,403);
+ assert.equal((await call('/state','GET',undefined,active)).status,401);
+ assert.equal((await call('/login','POST',{password:rotatedPassword},'')).status,401);
+ assert.equal((await call('/login','POST',{password:recovery.newPassword},'')).status,200);
+ assert.equal(fs.readFileSync(passwordFile,'utf8'),recovery.newPassword);
+ console.log('PASS: recuperação com código de uso único, validação da senha e revogação de sessão.');
  console.log('PASS: troca autenticada, revogação de sessão e gravação da credencial.');
  console.log('PASS: health, autenticação, 24 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
 }finally{child.kill('SIGTERM');fs.rmSync(folder,{recursive:true,force:true});}

@@ -31,3 +31,15 @@ O repositório foi encontrado como **público**. Não salve chaves ou dados pess
 
 ## Operações existentes
 Este código não altera os outros contêineres do servidor (n8n, Evolution API, CRM, PostgreSQL). Integração acontece somente por webhook configurado manualmente, com aprovação dos serviços externos antes de uso.
+
+## Recuperação de acesso administrativo
+
+Na tela de login, escolha **Esqueci minha senha** e **Solicitar redefinição**. O painel mostra um identificador para encaminhar ao responsável autorizado pela VPS por um canal privado. O painel não envia e-mails de recuperação.
+
+Depois de verificar a identidade por um canal independente, o responsável abre o console do serviço `r2renterprise3d` e, a partir de `/app`, executa:
+
+```sh
+node server/index.js --issue-reset-code IDENTIFICADOR_DA_SOLICITACAO
+```
+
+O comando usa o mesmo `DATA_DIR` do servidor, grava apenas o resumo criptográfico do código e mostra o código uma única vez ao responsável. Entregue-o ao solicitante verificado de forma privada. O código expira em 15 minutos, é associado à solicitação e só pode ser usado uma vez. Uma nova emissão invalida a anterior. Uma redefinição bem-sucedida salva a senha no volume e encerra as sessões existentes.

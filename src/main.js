@@ -14,9 +14,54 @@ async function api(url,method='GET',body=null){
  return data;
 }
 function notify(text,bad=false){const el=document.getElementById('notice');if(!el)return;el.textContent=text;el.className='notice '+(bad?'bad':'good');setTimeout(()=>{if(el.textContent===text)el.className='notice hidden'},6500);}
+function bindPasswordVisibility(button,input){
+ button.addEventListener('click',()=>{
+  const visible=input.type==='password';
+  input.type=visible?'text':'password';
+  button.textContent=visible?'Ocultar senha':'Mostrar senha';
+ });
+}
 function loginScreen(){if(poll)clearInterval(poll);if(engine){engine.dispose();engine=null}
- root.innerHTML='<div class="login"><div class="loginbox"><div class="brandlogo">R<span>2</span>R</div><div class="eyebrow">CENTRO EMPRESARIAL PRIVADO</div><h1>Enterprise <em>3D</em></h1><p>Três empresas. Uma central de comando. Visibilidade operacional real.</p><form id="loginForm"><label>Senha administrativa</label><input name="password" type="password" required autocomplete="current-password" placeholder="Senha definida no EasyPanel"><button type="submit">Acessar centro de comando →</button></form><div id="loginerror"></div><small>Defina APP_PASSWORD no serviço Docker. Não existe senha padrão.</small></div></div>';
- document.getElementById('loginForm').onsubmit=async e=>{e.preventDefault();const form=new FormData(e.currentTarget);try{const r=await api('/login','POST',{password:form.get('password')});token=r.token;sessionStorage.setItem('r2r-token',token);await load();dashboard();}catch(err){document.getElementById('loginerror').textContent=err.message}};
+ root.innerHTML='<div class="login"><div class="loginbox"><div class="brandlogo">R<span>2</span>R</div><div class="eyebrow">CENTRO EMPRESARIAL PRIVADO</div><h1>Enterprise <em>3D</em></h1><p>Três empresas. Uma central de comando. Visibilidade operacional real.</p><form id="loginForm"><label>Senha administrativa</label><input name="password" type="password" required autocomplete="current-password" placeholder="Senha definida no EasyPanel"><button type="button" id="toggleLoginPassword">Mostrar senha</button><button type="submit">Acessar centro de comando →</button></form><button type="button" id="requestPasswordReset">Esqueci minha senha</button><div id="loginerror" role="status"></div><small>Defina APP_PASSWORD no serviço Docker. Não existe senha padrão.</small></div></div>';
+ const loginForm=document.getElementById('loginForm');
+ bindPasswordVisibility(document.getElementById('toggleLoginPassword'),loginForm.elements.password);
+ document.getElementById('requestPasswordReset').onclick=showPasswordRecovery;
+ loginForm.onsubmit=async e=>{e.preventDefault();const form=new FormData(e.currentTarget);try{const r=await api('/login','POST',{password:form.get('password')});token=r.token;sessionStorage.setItem('r2r-token',token);await load();dashboard();}catch(err){document.getElementById('loginerror').textContent=err.message}};
+}
+function showPasswordRecovery(){
+ root.insertAdjacentHTML('beforeend',"<dialog class=\"loginbox\" aria-labelledby=\"recoveryTitle\" style=\"color:inherit;max-width:calc(100vw - 2rem);margin:auto\"><h2 id=\"recoveryTitle\">Redefinir senha</h2><p id=\"recoveryInstructions\">Solicite um identificador e encaminhe-o ao administrador autorizado da Hostinger por um canal privado.</p><button id=\"issueRecoveryRequest\" type=\"button\">Solicitar redefinição</button><p id=\"recoveryId\" role=\"status\"></p><form id=\"recoveryForm\" hidden><label for=\"recoveryCode\">Código de recuperação</label><input id=\"recoveryCode\" name=\"code\" type=\"password\" autocomplete=\"one-time-code\" required><label for=\"recoveryPassword\">Nova senha</label><input id=\"recoveryPassword\" name=\"newPassword\" type=\"password\" minlength=\"16\" maxlength=\"128\" autocomplete=\"new-password\" required><label for=\"recoveryConfirm\">Confirme a nova senha</label><input id=\"recoveryConfirm\" name=\"confirmPassword\" type=\"password\" minlength=\"16\" maxlength=\"128\" autocomplete=\"new-password\" required><button id=\"toggleRecoveryPassword\" type=\"button\">Mostrar senha</button><button type=\"submit\">Redefinir senha</button></form><p id=\"recoveryStatus\" role=\"alert\"></p><button id=\"closeRecovery\" type=\"button\">Voltar ao login</button></dialog>");
+ const dialog=root.querySelector('dialog');
+ const form=dialog.querySelector('form');
+ const status=dialog.querySelector('#recoveryStatus');
+ const requestButton=dialog.querySelector('#issueRecoveryRequest');
+ let requestId;
+ bindPasswordVisibility(dialog.querySelector('#toggleRecoveryPassword'),form.elements.newPassword);
+ dialog.querySelector('#closeRecovery').onclick=()=>dialog.close();
+ dialog.onclose=()=>dialog.remove();
+ requestButton.onclick=async()=>{
+  requestButton.disabled=true;
+  status.textContent='';
+  try{
+   ({requestId}=await api('/password/reset/request','POST',{}));
+   dialog.querySelector('#recoveryId').textContent='Identificador para o administrador: '+requestId;
+   form.hidden=false;
+   form.elements.code.focus();
+  }catch(error){status.textContent=error.message;requestButton.disabled=false;}
+ };
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const {code,newPassword,confirmPassword}=Object.fromEntries(new FormData(form));
+  if(newPassword!==confirmPassword){status.textContent='As novas senhas precisam ser iguais.';return;}
+  const submit=form.querySelector('[type=submit]');
+  submit.disabled=true;
+  try{
+   await api('/password/reset','POST',{requestId,code:code.trim(),newPassword});
+   dialog.close();
+   document.getElementById('loginerror').textContent='Senha redefinida. Entre com a nova senha.';
+  }catch(error){status.textContent=error.message;}
+  finally{submit.disabled=false;}
+ };
+ dialog.showModal();
 }
 async function load(){try{state=await api('/state');if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else notify(e.message,true);}}
 const icon={office:'◈',tasks:'▤',messages:'↔',events:'◷'};
