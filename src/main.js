@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import './style.css';
+import {tradingPage,bindTrading,renderTrading} from './trading/panel.js';
 
 const companies=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento'];
 const colors=['#54b8ff','#edba7b','#ff9bb8'];
+const tradingUnit='Mesa de Trading B3 & Forex';
 const root=document.getElementById('app');
 const themeToggle=document.createElement('button');
 themeToggle.className='theme-toggle';
@@ -23,7 +25,7 @@ themeToggle.addEventListener('click',()=>{
  applyTheme(next);
 });
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let token=sessionStorage.getItem('r2r-token')||'',state={agents:[],tasks:[],events:[],messages:[],integrations:{}},selected=1,view='office',engine=null,poll=null;
+let token=sessionStorage.getItem('r2r-token')||'',state={agents:[],tasks:[],events:[],messages:[],integrations:{}},tradingData={team:[],sessions:{},metrics:[],paperOrders:[],paperEnabled:false},selected=1,view='office',engine=null,poll=null;
 async function api(url,method='GET',body=null){
  const res=await fetch('/api'+url,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
  const data=await res.json().catch(()=>({}));
@@ -93,23 +95,25 @@ function showPasswordRecovery(){
  };
  dialog.showModal();
 }
-async function load(){try{state=await api('/state');if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else notify(e.message,true);}}
+async function load(){try{[state,tradingData]=await Promise.all([api('/state'),api('/trading/overview')]);if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else notify(e.message,true);}}
 const icon={office:'◈',tasks:'▤',messages:'↔',events:'◷'};
 function dashboard(){
  root.innerHTML='<div class="shell"><aside class="side"><div class="brand"><div class="brandlogo">R<span>2</span>R</div><div class="brandtext">ENTERPRISE<small>COMMAND CENTER</small></div></div><div class="sidetitle">COMANDO CENTRAL</div><nav id="nav"></nav><div class="sidetitle sectortitle">DIVISÕES</div><div id="companylist"></div><div class="sidebottom"><div class="sidetitle">INTEGRAÇÕES</div><div class="sideentry"><i class="led" id="n8nLed"></i> n8n <span id="n8nTxt"></span></div><div class="sideentry"><i class="led"></i> WhatsApp (não conectado)</div><div class="sideentry">IA <span id="aiStatus"></span></div><button id="signout" class="logout">↪ Sair</button></div></aside><main class="content"><header><div><div class="eyebrow">R2R ENTERPRISE / OPERAÇÕES</div><h1>Centro de Comando <span>3D</span></h1><p class="intro">Acompanhe as três empresas em um único ambiente operacional.</p></div><div class="header-right"><span class="online">● Sistema conectado</span><button class="refresh" id="refresh">↻ Atualizar</button><button class="refresh" id="changePassword" type="button">Alterar senha</button></div></header><div class="kpis" id="kpis"></div><div id="notice" class="notice hidden"></div><div id="officeScene" class="page"><div class="layout"><section class="scenebox"><div class="panelhead"><div><div class="eyebrow">VISUALIZAÇÃO INTERATIVA</div><h2>Prédio de operações</h2></div><select id="officeFloor" aria-label="Pavimento do prédio"><option value="all">Prédio inteiro</option></select></div><div id="viewport"></div><div class="scenefoot"><span>Arraste para girar • scroll para zoom • clique nos funcionários</span><span>Indicadores refletem tarefas registradas</span></div></section><aside class="inspector"><section class="panel" id="selectedAgent"></section><section class="panel" id="recentEvents"></section></aside></div></div><div class="page hidden" id="tasksPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">DELEGAÇÃO CONTROLADA</div><h2>Criar ordem de trabalho</h2><p class="note">As tarefas só são enviadas a sistemas externos depois da sua autorização.</p><form id="taskform"><label>Empresa</label><select id="taskCompany" required></select><label>Funcionário</label><select id="taskAgent" required></select><label>Instrução</label><textarea id="taskTitle" minlength="4" maxlength="8000" required placeholder="Ex.: Elaborar estratégia comercial para novos clientes"></textarea><button class="primary" type="submit">＋ Criar tarefa</button></form></section><section class="panel"><div class="panelhead"><h2>Fila de tarefas</h2><button class="refresh" id="enableAIRoutines" type="button" hidden>Ativar rotinas diárias</button><span class="tag">DADOS REAIS</span></div><div id="tasksList"></div></section></div></div><div class="page hidden" id="messagesPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">COMUNICAÇÃO INTEREMPRESARIAL</div><h2>Registrar mensagem</h2><p class="note">Mensagens ficam no histórico interno; não disparam WhatsApp ou e-mail.</p><form id="messageform"><label>De</label><select id="fromCompany"></select><label>Para</label><select id="toCompany"></select><label>Mensagem</label><textarea id="messageText" minlength="4" maxlength="500" required placeholder="Descreva a solicitação entre as empresas"></textarea><button class="primary">↗ Registrar comunicação</button></form></section><section class="panel"><h2>Mensagens registradas</h2><div id="messagesList"></div></section></div></div><div class="page hidden" id="eventsPage"><section class="panel"><h2>Histórico auditável</h2><div id="eventsList"></div></section></div><footer>◈ Ações externas exigem configuração e autorização. Este painel não simula conclusões de serviços.</footer></main></div>';
  root.insertAdjacentHTML('beforeend',"<dialog id=\"passwordDialog\" class=\"loginbox\" aria-labelledby=\"passwordHeading\" style=\"color:inherit;max-width:calc(100vw - 2rem);margin:auto\"><h2 id=\"passwordHeading\">Alterar senha administrativa</h2><p>A nova senha encerra as sessões abertas.</p><form id=\"passwordForm\"><label for=\"currentPassword\">Senha atual</label><input id=\"currentPassword\" name=\"currentPassword\" type=\"password\" autocomplete=\"current-password\" required><label for=\"newPassword\">Nova senha</label><input id=\"newPassword\" name=\"newPassword\" type=\"password\" autocomplete=\"new-password\" minlength=\"16\" maxlength=\"128\" required><label for=\"confirmPassword\">Confirme a nova senha</label><input id=\"confirmPassword\" name=\"confirmPassword\" type=\"password\" autocomplete=\"new-password\" minlength=\"16\" maxlength=\"128\" required><p id=\"passwordStatus\" role=\"alert\"></p><button class=\"primary\" type=\"submit\">Salvar nova senha</button><button class=\"refresh\" id=\"cancelPassword\" type=\"button\">Cancelar</button></form></dialog>");
+ document.getElementById('eventsPage').insertAdjacentHTML('afterend',tradingPage());
  setupPasswordDialog();
- document.getElementById('nav').innerHTML=[['office','Escritório 3D'],['tasks','Tarefas e execução'],['messages','Comunicação'],['events','Histórico operacional']].map(([k,t])=>'<button class="navitem '+(view===k?'active':'')+'" data-view="'+k+'"><span>'+icon[k]+'</span>'+t+'</button>').join('');
+ document.getElementById('nav').innerHTML=[['office','Escritório 3D'],['tasks','Tarefas e execução'],['messages','Comunicação'],['trading','Trading B3 / Forex'],['events','Histórico operacional']].map(([k,t])=>'<button class="navitem '+(view===k?'active':'')+'" data-view="'+k+'"><span>'+icon[k]+'</span>'+t+'</button>').join('');
  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
  document.getElementById('signout').onclick=()=>{sessionStorage.removeItem('r2r-token');token='';loginScreen()};
  document.getElementById('refresh').onclick=()=>load();
- for(const id of ['taskCompany','fromCompany','toCompany'])document.getElementById(id).innerHTML=(id==='taskCompany'?[...companies,'Presidência']:companies).map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+ for(const id of ['taskCompany','fromCompany','toCompany'])document.getElementById(id).innerHTML=(id==='taskCompany'?[...companies,'Presidência',tradingUnit]:[...companies,tradingUnit]).map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
  document.getElementById('toCompany').selectedIndex=1;
  document.getElementById('taskCompany').onchange=populateAgents;
  document.getElementById('taskform').onsubmit=submitTask;
  document.getElementById('messageform').onsubmit=submitMessage;
  document.getElementById('tasksList').onclick=taskAction;
  document.getElementById('enableAIRoutines').onclick=enableAIRoutines;
+ bindTrading({api,notify,load,getTrading:()=>tradingData,esc});
  populateAgents();init3d();update();setView(view);
  if(poll)clearInterval(poll);poll=setInterval(load,8000);
 }
@@ -139,7 +143,7 @@ function setupPasswordDialog(){
  };
 }
 function populateAgents(){const company=document.getElementById('taskCompany').value;const all=state.agents.filter(a=>a.company===company);document.getElementById('taskAgent').innerHTML=all.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join('');}
-function setView(next){view=next;for(const [key,id] of [['office','officeScene'],['tasks','tasksPage'],['messages','messagesPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
+function setView(next){view=next;for(const [key,id] of [['office','officeScene'],['tasks','tasksPage'],['messages','messagesPage'],['trading','tradingPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
 async function submitTask(e){e.preventDefault();try{const instructions=document.getElementById('taskTitle').value.trim();await api('/tasks','POST',{company:document.getElementById('taskCompany').value,agentId:Number(document.getElementById('taskAgent').value),title:instructions.slice(0,247)+(instructions.length>250?'…':instructions.slice(247)),instructions});document.getElementById('taskTitle').value='';notify('Tarefa registrada com sucesso');await load();}catch(e){notify(e.message,true)}}
 async function submitMessage(e){e.preventDefault();try{await api('/messages','POST',{fromCompany:document.getElementById('fromCompany').value,toCompany:document.getElementById('toCompany').value,text:document.getElementById('messageText').value});document.getElementById('messageText').value='';notify('Comunicação registrada');await load();}catch(e){notify(e.message,true)}}
 async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='ai'){await runTaskInOffice(id);notify('Texto de IA gerado para revisão.')}else if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;const result=await api('/tasks/'+id+'/dispatch','POST',{});notify(result.status==='completed'?'Execução confirmada pelo n8n.':'Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){await load();notify(e.message,true)}}
@@ -173,8 +177,8 @@ function agentStatus(tasks){
 function update(){
  const agents=state.agents||[],tasks=state.tasks||[],events=state.events||[],messages=state.messages||[];
  const pending=tasks.filter(t=>t.status==='pending').length,running=tasks.filter(t=>t.status==='running').length,completed=tasks.filter(t=>t.status==='completed').length;
- document.getElementById('kpis').innerHTML=[['AGENTES CADASTRADOS',agents.length,'24 funções previstas'],['TAREFAS PENDENTES',pending,'Aguardando execução'],['EXECUÇÕES EM ANDAMENTO',running,'Confirmadas pelo backend'],['CONCLUÍDAS',completed,'Com evidência registrada']].map(([label,n,foot])=>'<div class="kpi"><span>'+label+'</span><strong>'+n+'</strong><small>'+foot+'</small></div>').join('');
- document.getElementById('companylist').innerHTML=companies.map((c,i)=>'<div class="company"><i style="background:'+colors[i]+'"></i>'+esc(c)+'</div>').join('');
+ document.getElementById('kpis').innerHTML=[['AGENTES CADASTRADOS',agents.length,'34 funções previstas'],['TAREFAS PENDENTES',pending,'Aguardando execução'],['EXECUÇÕES EM ANDAMENTO',running,'Confirmadas pelo backend'],['CONCLUÍDAS',completed,'Com evidência registrada']].map(([label,n,foot])=>'<div class="kpi"><span>'+label+'</span><strong>'+n+'</strong><small>'+foot+'</small></div>').join('');
+ document.getElementById('companylist').innerHTML=companies.map((c,i)=>'<div class="company"><i style="background:'+colors[i]+'"></i>'+esc(c)+'</div>').join('')+'<div class="company"><i style="background:#64d8bc"></i>'+esc(tradingUnit)+' <small>(núcleo)</small></div>';
  document.getElementById('aiStatus').textContent=state.integrations?.ai?'ativa':'sem chave';
  const routines=document.getElementById('enableAIRoutines');
  routines.hidden=!state.aiRoutines?.allowed||!state.integrations?.ai;
@@ -187,6 +191,7 @@ function update(){
  document.getElementById('eventsList').innerHTML=events.length?events.map(ev=>'<div class="log"><i></i><div><p>'+esc(ev.text)+'</p><small>'+new Date(ev.time).toLocaleString('pt-BR')+'</small></div></div>').join(''):'<p class="note">Nenhum evento registrado.</p>';
  document.getElementById('tasksList').innerHTML=tasks.length?tasks.map(t=>'<div class="taskrow"><div><b>'+esc(t.title)+'</b><p>'+esc(t.company)+' · '+esc(agents.find(a=>a.id===t.agentId)?.name||'Agente')+'</p><small>'+new Date(t.createdAt).toLocaleString('pt-BR')+'</small>'+(t.result?'<p class="result">'+esc(t.result)+'</p>':'')+'</div><div class="taskactions"><span class="taskstatus '+esc(t.status)+'">'+statusText(t.status)+'</span>'+(['pending','failed'].includes(t.status)?'<button data-task="'+esc(t.id)+'" data-action="ai">Executar com IA</button><button data-task="'+esc(t.id)+'" data-action="dispatch">Enviar ao n8n</button>':t.status==='submitted'?'<button data-task="'+t.id+'" data-action="complete">Registrar conclusão</button>':'')+'</div></div>').join(''):'<p class="note">A fila está vazia.</p>';
  document.getElementById('messagesList').innerHTML=messages.length?messages.map(m=>'<div class="message"><div><b>'+esc(m.fromCompany)+'</b><span> → </span><b>'+esc(m.toCompany)+'</b></div><p>'+esc(m.text)+'</p><small>'+new Date(m.at).toLocaleString('pt-BR')+'</small></div>').join(''):'<p class="note">Ainda não há mensagens entre empresas.</p>';
+ renderTrading(tradingData,esc);
  if(engine)engine.sync(tasks,messages);
 }
 function populateAgentsPreserve(){const el=document.getElementById('taskAgent'),old=el.value;populateAgents();if([...el.options].some(o=>o.value===old))el.value=old;}
@@ -207,7 +212,7 @@ function init3d(){
  const floorPitch=3.65;
  const facade=new THREE.Group();
  scene.add(facade);
- const units=[...companies,'Presidência Digital'];
+ const units=[...companies,'Presidência Digital',tradingUnit];
  const floorSelect=document.getElementById('officeFloor');
  const overlay=document.createElement('aside');
  overlay.setAttribute('aria-label','Atividade do pavimento');
@@ -290,11 +295,12 @@ function init3d(){
   floor.position.y=y;
   scene.add(floor);
   floors.push(floor);
-  const accent=colors[i]||'#d6dfe9';
+  const accent=colors[i]||(i===4?'#65d1b7':'#d6dfe9');
   const executive=i===3;
+  const trading=i===4;
   floorSelect.add(new Option(`${i+1}º piso · ${company}`,String(i)));
   box(floor,0,-.15,0,17,.3,10,'#536576');
-  box(floor,0,.015,0,16.65,.03,9.65,executive?'#9b7760':['#c2a786','#a7b7b0','#c4a5aa'][i]);
+  box(floor,0,.015,0,16.65,.03,9.65,executive?'#9b7760':trading?'#a8beb7':['#c2a786','#a7b7b0','#c4a5aa'][i]);
   box(floor,0,-.13,5.02,16.95,.07,.045,accent);
   box(floor,0,1.56,-4.85,16.8,3.15,.16,'#ede3d4');
   box(floor,-7.35,1.56,-1.2,1.9,3.12,6.95,'#405568');
@@ -315,10 +321,11 @@ function init3d(){
   box(floor,7.27,.75,-.65,.19,.46,2.25,'#6d7f8d');
   box(floor,5.8,.45,-.65,.68,.12,1.12,'#e5d5ba');
   box(floor,5.8,.22,-.65,.09,.43,.51,'#4a555e');
-  const own=executive?state.agents.filter(a=>!companies.includes(a.company)):state.agents.filter(a=>a.company===company);
+  const own=executive?state.agents.filter(a=>a.company==='Presidência'):state.agents.filter(a=>a.company===company);
+  if(trading){label(floor,'B3 · ANÁLISE E SIMULAÇÃO',-4,2.0,-4.45,accent,7,.4);label(floor,'FOREX · ANÁLISE E SIMULAÇÃO',3.9,2.0,-4.45,accent,7,.4);}
   own.forEach((agent,j)=>{
-   const x=executive?(j-(own.length-1)/2)*3:-4.25+(j%4)*2.76;
-   const z=executive?-.2:-2.2+Math.floor(j/4)*2.14;
+   const x=executive?(j-(own.length-1)/2)*3:trading?(j<5?-5.1+(j%2)*2.4:1.25+((j-5)%2)*2.4):-4.25+(j%4)*2.76;
+   const z=executive?-.2:trading?-2.2+Math.floor((j%5)/2)*1.9:-2.2+Math.floor(j/4)*2.14;
    if(!executive){
     box(floor,x-1.02,.78,z+.05,.075,1.56,1.62,'#c0bfb1');
     box(floor,x,.78,z-.69,2.08,1.56,.075,'#c0bfb1');
@@ -331,7 +338,7 @@ function init3d(){
   });
  });
  const roof=new THREE.Group();
- roof.position.y=4*floorPitch+.04;
+ roof.position.y=floors.length*floorPitch+.04;
  scene.add(roof);
  box(roof,0,0,0,17.25,.3,10.25,'#63798b');
  box(roof,-5,.47,-2.65,4.1,.8,3.25,'#405568');
@@ -363,8 +370,8 @@ function init3d(){
   facade.visible=exterior;
   signal.visible=false;signalLine.visible=false;
   camera.zoom=1;
-  if(all){camera.position.set(24,21,34);controls.target.set(0,7,0);}
-  else if(exterior){camera.position.set(15,11,36);controls.target.set(0,7.6,1);}
+  if(all){camera.position.set(27,27,38);controls.target.set(0,9,0);}
+  else if(exterior){camera.position.set(19,16,40);controls.target.set(0,9.2,1);}
   else{
    const y=floors[index].position.y;
    camera.position.set(15,y+15,15);
@@ -466,7 +473,7 @@ function init3d(){
   if(!mount.clientWidth||!mount.clientHeight)return;
   const all=floorSelect.value==='all';
   const aspect=mount.clientWidth/mount.clientHeight;
-  const halfHeight=Math.max(all?10:7.8,(all?14:10)/aspect);
+  const halfHeight=Math.max(all?12.5:7.8,(all?17:10)/aspect);
   camera.left=-halfHeight*aspect;
   camera.right=halfHeight*aspect;
   camera.top=halfHeight;

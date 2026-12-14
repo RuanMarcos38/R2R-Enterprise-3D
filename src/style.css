@@ -54,3 +54,34 @@
 [data-theme="light"] .taskstatus.running { background: #d8f1ee; color: #136057; }
 [data-theme="light"] .loginbox .password-eye:hover { background: #deecf8; }
 [data-theme="light"] #loginerror { color: #a32a2a; }
+
+
+/* Trading floor: additive styles, existing building layout remains unchanged. */
+.trading-banner{display:flex;justify-content:space-between;gap:24px;align-items:center;margin-bottom:15px}
+.trading-banner h2{margin:8px 0;font-size:23px}
+.trading-banner .note{max-width:750px}
+.trading-paper-status{display:flex;flex-direction:column;min-width:205px;gap:9px;text-align:right}
+.trading-paper-status strong{font-size:12px;color:#a2e8bd}
+.trading-paper-status small{font-size:10px;color:#f3a2a2;font-weight:800;letter-spacing:1px}
+.market-sessions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:15px}
+.market-session{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:17px;background:#142434;border:1px solid #314a5a;border-radius:11px}
+.market-session strong{font-size:14px;min-width:45px}
+.market-session span{font-size:11px;border-radius:12px;padding:5px 9px}
+.market-session .session-on{color:#a6e5c7;background:#1c4c40}
+.market-session .session-off{color:#e9c4a8;background:#5a3e30}
+.market-session small{display:block;flex-basis:100%;color:#94b1c3;line-height:1.5;font-size:11px}
+.trading-layout{grid-template-columns:380px minmax(0,1fr)}
+.trading-layout .panel form input{background:#0e1b29;border:1px solid #334a5c;border-radius:8px;color:#d7e8f7;padding:13px;width:100%;outline:none}
+.trading-rule{border:0;border-top:1px solid #344757;margin:25px 0}
+.market-metric,.paper-order{padding:15px;border:1px solid #31485b;background:#132634;border-radius:9px;margin-bottom:11px}
+.metric-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.metric-head span{font-size:10px;color:#bcd5e3}
+.market-metric p{font-size:11px;color:#c2d4df;margin:10px 0}
+.market-metric small,.paper-order small{font-size:10px;color:#93acbd}
+.trading-team{padding:10px 0;border-bottom:1px solid #334452}
+.trading-team>b{display:block;color:#9bddcf;padding:7px 0;font-size:13px}
+.trading-team>div{display:flex;justify-content:space-between;gap:12px;margin:8px 0;font-size:11px;color:#c1d4dc}
+.trading-team small{color:#7f9bad;text-align:right}
+.paper-order{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11px}
+.paper-order b{font-size:12px}
+@media(max-width:900px){.trading-layout{grid-template-columns:1fr}.trading-banner{flex-direction:column;align-items:stretch}.trading-paper-status{text-align:left}.market-sessions{grid-template-columns:1fr}}

@@ -38,7 +38,7 @@ try{
  assert.equal((await call('/state')).status,401);
  assert.equal((await call('/login','POST',{password:'errada'})).status,401);
  let logged=await call('/login','POST',{password:'senha-teste-somente-ci'});assert.equal(logged.status,200);token=logged.data.token;assert(token);
- let initial=await call('/state');assert.equal(initial.data.agents.length,24);
+ let initial=await call('/state');assert.equal(initial.data.agents.length,34);
  for(const agent of initial.data.agents){
   const prompt=agentPrompt(agent);
   assert(prompt.includes('['+agent.id+'] '+agent.name));
@@ -69,6 +69,47 @@ try{
  assert.equal((await call('/messages','POST',{fromCompany:'R&R Bronzeamento',toCompany:'R&R Bronzeamento',text:'Autocomunicação inválida'})).status,400);
  const stored=await call('/state');assert.equal(stored.data.tasks.length,2);assert.equal(stored.data.tasks.find(task=>task.id===detailed.data.id).instructions,instruction);assert.equal(stored.data.messages.length,1);assert(stored.data.events.length>=2);
  assert(fs.existsSync(path.join(folder,'data.json')),'Persistência ausente');
+
+ const desk=await call('/trading/overview');
+ assert.equal(desk.status,200);
+ assert.equal(desk.data.team.length,10);
+ assert.equal(desk.data.team.filter(a=>a.market==='B3').length,5);
+ assert.equal(desk.data.team.filter(a=>a.market==='FOREX').length,5);
+ assert.equal(desk.data.team.filter(a=>a.team==='analysis').length,4);
+ assert.equal(desk.data.team.filter(a=>a.team==='operations').length,6);
+ assert.equal(desk.data.liveTrading,false);
+ assert.equal(desk.data.brokerConnected,false);
+ assert.equal(desk.data.paperEnabled,false);
+ assert.equal((await call('/trading/orders','POST',{market:'B3'})).status,403);
+ assert.equal((await call('/trading/paper/orders','POST',{market:'B3',agentId:27,side:'BUY',symbol:'PETR4',quantity:1})).status,403);
+ assert.equal((await call('/trading/quotes','POST',{market:'B3',symbol:'PETR4',bid:100,ask:99,source:'Teste manual'})).status,400);
+ const quote=await call('/trading/quotes','POST',{market:'B3',symbol:'PETR4',bid:100,ask:100.1,source:'Anotação QA sem mercado real'});
+ assert.equal(quote.status,201);
+ assert.equal(quote.data.quote.sourceType,'manual-unverified');
+ const forexQuote=await call('/trading/quotes','POST',{market:'FOREX',symbol:'EURUSD',bid:1.11,ask:1.12,source:'Anotação QA forex'});
+ assert.equal(forexQuote.status,201);
+ assert.equal((await call('/trading/paper/toggle','POST',{enabled:true})).status,400);
+ assert.equal((await call('/trading/paper/toggle','POST',{enabled:true,confirm:true})).status,200);
+ const wrongAgent=await call('/trading/paper/orders','POST',{market:'B3',agentId:25,side:'BUY',symbol:'PETR4',quantity:1});
+ assert.equal(wrongAgent.status,400,'Analista não deve operar nem simular ordem');
+ assert.equal((await call('/trading/paper/orders','POST',{market:'B3',agentId:27,side:'BUY',symbol:'PETR4',quantity:101})).status,422);
+ const paper=await call('/trading/paper/orders','POST',{market:'B3',agentId:27,side:'BUY',symbol:'PETR4',quantity:2});
+ assert.equal(paper.status,201);
+ assert.equal(paper.data.order.mode,'paper');
+ assert.equal(paper.data.order.status,'simulated-fill');
+ assert.equal(paper.data.order.fillPrice,100.1);
+ assert.equal((await call('/trading/paper/orders','POST',{market:'FOREX',agentId:32,side:'SELL',symbol:'EURUSD',quantity:10})).status,201);
+ const deskTask=await call('/tasks','POST',{title:'Revisar indicadores B3 em modo rascunho',company:'Mesa de Trading B3 & Forex',agentId:25});
+ assert.equal(deskTask.status,201);
+ assert.equal((await call('/tasks/'+deskTask.data.id+'/dispatch','POST',{})).status,403,'Tarefas de trading não devem chegar ao n8n');
+ assert.equal((await call('/messages','POST',{fromCompany:'Mesa de Trading B3 & Forex',toCompany:'R2R Marketing Digital',text:'Solicito diagnóstico de dashboard de indicadores.'})).status,201);
+ const deskFinal=await call('/trading/overview');
+ assert.equal(deskFinal.data.paperOrders.length,2);
+ assert.equal(deskFinal.data.metrics.length,2);
+ assert.equal(deskFinal.data.metrics[0].sourceType,'manual-unverified');
+ assert.equal((await call('/trading/paper/toggle','POST',{enabled:false,confirm:true})).status,200);
+ console.log('PASS: quinto piso, equipe 5/5, análise/operadores, métricas manuais, simulação, bloqueio de ordens reais e do n8n.');
+
  const rotatedPassword='senha-rotacionada-somente-ci';
  const rotation={currentPassword:'senha-teste-somente-ci',newPassword:rotatedPassword};
  assert.equal((await call('/password','POST',rotation,'')).status,401);
@@ -101,7 +142,7 @@ try{
  assert.equal(fs.readFileSync(passwordFile,'utf8'),recovery.newPassword);
  console.log('PASS: recuperação com código de uso único, validação da senha e revogação de sessão.');
  console.log('PASS: troca autenticada, revogação de sessão e gravação da credencial.');
- console.log('PASS: health, autenticação, 24 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
+ console.log('PASS: health, autenticação, 34 agentes, isolamento, tarefas, webhook desativado, mensagens, histórico, persistência.');
 }finally{child.kill('SIGTERM');fs.rmSync(folder,{recursive:true,force:true});}
 
 // Exercise the dispatcher in isolation without calling production workflows.
@@ -135,8 +176,8 @@ try{
  assert.equal(login.status,200);
  dispatchAuth=login.data.token;
  const {agents}= (await dispatchCall('/state')).data;
- assert.equal(new Set(agents.map(agent=>agent.id)).size,24);
- for(const agent of agents){
+ assert.equal(new Set(agents.map(agent=>agent.id)).size,34);
+ for(const agent of agents.filter(a=>a.id<=24)){
   const title='QA delegação para '+agent.name;
   const wrongCompany=agents.find(other=>other.company!==agent.company).company;
   assert.equal((await dispatchCall('/tasks','POST',{title,company:wrongCompany,agentId:agent.id})).status,400);

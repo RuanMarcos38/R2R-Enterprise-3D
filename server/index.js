@@ -1,6 +1,7 @@
 import express from 'express';
 import {openaiDraft} from './ai/openai.js';
 import {agentModel,agentPrompt} from './agents/index.js';
+import {TRADING_COMPANY,TRADING_TEAM,installTradingRoutes} from './trading/desk.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -37,7 +38,7 @@ const departments=[
  ['Gerente de Cobrança','R&R Estratégia & Performance','Gestão'],['Analista de Carteiras','R&R Estratégia & Performance','Carteiras'],['Negociador','R&R Estratégia & Performance','Negociação'],['Especialista em Cobrança','R&R Estratégia & Performance','Recuperação'],['Analista Financeiro','R&R Estratégia & Performance','Financeiro'],['Prospector B2B','R&R Estratégia & Performance','Comercial'],['Prestação de Contas','R&R Estratégia & Performance','Relatórios'],
  ['Gerente de Bronzeamento','R&R Bronzeamento','Gestão'],['Recepcionista','R&R Bronzeamento','Atendimento'],['Agendamento','R&R Bronzeamento','Agenda'],['Consultor de Vendas','R&R Bronzeamento','Vendas'],['Marketing Bronzeamento','R&R Bronzeamento','Marketing'],['Pós-Venda','R&R Bronzeamento','Relacionamento']
 ];
-const agents=departments.map(([name,company,role],i)=>({id:i+1,name,company,role}));
+const agents=[...departments.map(([name,company,role],i)=>({id:i+1,name,company,role})),...TRADING_TEAM];
 let store={tasks:[],messages:[],events:[]};
 try{const loaded=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(loaded.tasks)&&Array.isArray(loaded.events)&&Array.isArray(loaded.messages))store=loaded;}catch{}
 function save(){const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(store,null,2),{mode:0o600});fs.renameSync(temp,file);}
@@ -189,14 +190,16 @@ app.post('/api/tasks',(req,res)=>{
 });
 app.post('/api/messages',(req,res)=>{
  const {fromCompany,toCompany,text}=req.body;
- const choices=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento'];
+ const choices=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento',TRADING_COMPANY];
  if(!choices.includes(fromCompany)||!choices.includes(toCompany)||fromCompany===toCompany||typeof text!=='string'||text.trim().length<4||text.length>500)return res.status(400).json({error:'Mensagem inválida'});
  const message={id:crypto.randomUUID(),fromCompany,toCompany,text:text.trim(),at:new Date().toISOString()};
  store.messages.unshift(message);log('message_created','Mensagem registrada de '+fromCompany+' para '+toCompany);res.status(201).json(message);
 });
+installTradingRoutes(app,{store,save,log});
 app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const task=store.tasks.find(t=>t.id===req.params.id);
  if(!task)return res.status(404).json({error:'Tarefa não encontrada'});
+ if(task.company===TRADING_COMPANY)return res.status(403).json({error:'Envio externo de atividades de trading bloqueado. Use análises ou o simulador interno.'});
  if(!['pending','failed'].includes(task.status))return res.status(409).json({error:'Tarefa já encaminhada'});
  const address=process.env.N8N_WEBHOOK_URL;
  const headerName=process.env.N8N_WEBHOOK_HEADER?.toLowerCase()||'x-r2r-token';
