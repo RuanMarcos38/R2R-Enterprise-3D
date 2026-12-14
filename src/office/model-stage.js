@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 // Generated textured GLB is separate from the operational scene.
 // It is displayed only for whole-building oblique views; people and screens
 // captured in this mesh are architectural decoration, not live employees.
-export function createArchvizMeshStage(THREE,{scene,floors,roof,facade}){
+export function createArchvizMeshStage(THREE,{scene,floors,roof,facade,mount}){
  const loader=new GLTFLoader();
  let model=null,loading=false,failed=false,mode='front',floor='all';
  let finish=null;
@@ -11,6 +11,7 @@ export function createArchvizMeshStage(THREE,{scene,floors,roof,facade}){
  status.className='archviz-mesh-status';
  status.setAttribute('role','status');
  status.hidden=true;
+ mount.appendChild(status);
  function restoreLiveScene(){
    const all=floor==='all',exterior=floor==='facade',idx=Number(floor);
    floors.forEach((group,i)=>group.visible=all||exterior||i===idx);
