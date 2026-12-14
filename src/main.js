@@ -158,10 +158,10 @@ function populateAgentsPreserve(){const el=document.getElementById('taskAgent'),
 function renderSelection(){const a=state.agents.find(x=>x.id===selected);if(!a)return;const tasks=state.tasks.filter(t=>t.agentId===selected);const status=agentStatus(tasks);document.getElementById('selectedAgent').innerHTML='<div class="eyebrow">FUNCIONÁRIO SELECIONADO</div><div class="avatar">♟</div><h2>'+esc(a.name)+'</h2><p class="note">'+esc(a.role)+'</p><div class="detail"><span>Empresa</span><b>'+esc(a.company)+'</b></div><div class="detail"><span>Status</span><b>'+(status==='idle'?'Ocioso':statusText(status))+'</b></div><div class="detail"><span>Tarefas</span><b>'+tasks.length+'</b></div><button id="delegate" class="delegate">＋ Delegar tarefa</button>';document.getElementById('delegate').onclick=()=>{document.getElementById('taskCompany').value=a.company;populateAgents();document.getElementById('taskAgent').value=String(a.id);setView('tasks')};}
 function init3d(){
  const mount=document.getElementById('viewport');const scene=new THREE.Scene();scene.background=new THREE.Color('#b4cce0');scene.fog=new THREE.Fog('#b4cce0',62,110);
- const camera=new THREE.PerspectiveCamera(41,1,.1,130);camera.position.set(24,21,34);
- const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.8));renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;mount.appendChild(renderer.domElement);
+ const camera=new THREE.OrthographicCamera(-16,16,10,-10,.1,140);camera.position.set(24,21,34);
+ const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false});renderer.setPixelRatio(.72);renderer.domElement.style.imageRendering='pixelated';renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;mount.appendChild(renderer.domElement);
  scene.add(new THREE.HemisphereLight('#ecf6ff','#857c70',2.15));const sun=new THREE.DirectionalLight('#fff2dc',2.65);sun.position.set(-9,24,15);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-32;sun.shadow.camera.right=32;sun.shadow.camera.top=32;sun.shadow.camera.bottom=-32;scene.add(sun);
- const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.target.set(0,7,0);controls.minDistance=8;controls.maxDistance=70;controls.maxPolarAngle=Math.PI/2.05;
+ const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.target.set(0,7,0);controls.minZoom=.62;controls.maxZoom=3;controls.maxPolarAngle=Math.PI/2.05;
  const material=color=>new THREE.MeshStandardMaterial({color,roughness:.67});
  function box(parent,x,y,z,w,h,d,color,cast=true){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material(color));mesh.position.set(x,y,z);mesh.castShadow=cast;mesh.receiveShadow=true;parent.add(mesh);return mesh;}
  function label(parent,text,x,y,z,color='#fff',width=7,height=.7){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=100;const ctx=canvas.getContext('2d');ctx.clearRect(0,0,1024,100);ctx.font='bold 49px Arial';ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(text,512,67,970);const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;const plane=new THREE.Mesh(new THREE.PlaneGeometry(width,height),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));plane.position.set(x,y,z);parent.add(plane);}
@@ -174,6 +174,30 @@ function init3d(){
  scene.add(facade);
  const units=[...companies,'Presidência Digital'];
  const floorSelect=document.getElementById('officeFloor');
+ const overlay=document.createElement('aside');
+ overlay.setAttribute('aria-label','Atividade do pavimento');
+ overlay.style.cssText='position:absolute;top:12px;left:12px;width:min(280px,45%);background:#101713e8;border:2px solid #738083;color:#b4edb0;font:12px monospace;pointer-events:none;z-index:1';
+ const overlayHeader=document.createElement('div');
+ overlayHeader.textContent='ATIVIDADE OPERACIONAL';
+ overlayHeader.style.cssText='background:#39494e;color:#f0eee6;padding:6px 8px;border-bottom:1px solid #8a999b';
+ const overlayBody=document.createElement('div');
+ overlayBody.style.cssText='padding:8px;white-space:pre-line;overflow-wrap:anywhere';
+ overlay.append(overlayHeader,overlayBody);
+ mount.style.position='relative';
+ mount.appendChild(overlay);
+ let currentTasks=[];
+ function updateOverlay(){
+  const company=units[Number(floorSelect.value)];
+  overlay.hidden=floorSelect.value==='facade';
+  const visible=currentTasks.filter(task=>!company||task.company===company);
+  const active=visible.filter(task=>task.status==='running');
+  const counts=visible.reduce((acc,task)=>({...acc,[task.status]:(acc[task.status]||0)+1}),{});
+  overlayBody.textContent=[
+   `${counts.running||0} em execução · ${counts.pending||0} pendentes · ${counts.completed||0} concluídas`,
+   ...active.slice(0,3).map(task=>`${state.agents.find(agent=>agent.id===task.agentId)?.name||'Agente'}: ${task.title.slice(0,80)}`),
+   ...(active.length?[]:['Nenhuma execução ativa'])
+  ].join('\n');
+ }
  floorSelect.add(new Option('Fachada principal','facade'));
  const glass=new THREE.MeshPhysicalMaterial({color:'#83bddb',transparent:true,opacity:.22,roughness:.27,metalness:.14,depthWrite:false});
  function pane(parent,x,y,z,w,h,d){
@@ -218,7 +242,11 @@ function init3d(){
    return arm;
   });
   const badge=new THREE.Mesh(new THREE.SphereGeometry(.075,8,8),new THREE.MeshStandardMaterial({color:'#233b4b',emissive:'#071112',emissiveIntensity:.5}));badge.position.y=1.73;group.add(badge);
-  const badgeMat=badge.material;avatars.push({group,badgeMat,agentId:agent.id,body,legs,arms,status:'idle',homeZ:z,changedAt:0});return group;
+  const bubble=document.createElement('span');
+  bubble.hidden=true;
+  bubble.style.cssText='position:absolute;pointer-events:none;transform:translate(-50%,-100%);padding:4px 7px;background:#101713;border:1px solid #83df83;color:#aeeda7;font:11px monospace;white-space:nowrap';
+  mount.appendChild(bubble);
+  avatars.push({group,badgeMat:badge.material,bubble,agentId:agent.id,body,legs,arms,status:'idle',homeZ:z,changedAt:0});return group;
  }
  function desk(parent,x,z,agent,theme){box(parent,x,.46,z,1.6,.09,.72,'#ac8562');for(let side of [-.68,.68])box(parent,x+side,.21,z-.23,.08,.43,.09,'#394d60');box(parent,x,.77,z-.25,.57,.37,.06,'#122434');box(parent,x,.79,z-.205,.49,.27,.02,'#42a4d2');box(parent,x,.25,z+.55,.53,.13,.45,'#35485f');box(parent,x,.52,z+.08,.38,.026,.12,'#d9e3e5');box(parent,x+.33,.52,z+.09,.08,.025,.11,'#394454');box(parent,x-.53,.55,z-.12,.18,.09,.12,'#eee0c9');person(parent,x,z+.65,agent,theme);}
  units.forEach((company,i)=>{
@@ -256,6 +284,14 @@ function init3d(){
   own.forEach((agent,j)=>{
    const x=executive?(j-(own.length-1)/2)*3:-4.25+(j%4)*2.76;
    const z=executive?-.2:-2.2+Math.floor(j/4)*2.14;
+   if(!executive){
+    box(floor,x-1.02,.78,z+.05,.075,1.56,1.62,'#c0bfb1');
+    box(floor,x,.78,z-.69,2.08,1.56,.075,'#c0bfb1');
+    box(floor,x-1.02,1.57,z+.05,.089,.06,1.65,'#747a75');
+    box(floor,x,1.57,z-.69,2.12,.06,.089,'#747a75');
+    box(floor,x-.62,1.2,z-.641,.27,.28,.02,'#f1efe3');
+    box(floor,x+.55,1.22,z-.641,.14,.15,.02,'#e7d284');
+   }
    desk(floor,x,z,agent,accent);
   });
  });
@@ -291,14 +327,15 @@ function init3d(){
   roof.visible=all||exterior;
   facade.visible=exterior;
   signal.visible=false;signalLine.visible=false;
+  camera.zoom=1;
   if(all){camera.position.set(24,21,34);controls.target.set(0,7,0);}
   else if(exterior){camera.position.set(15,11,36);controls.target.set(0,7.6,1);}
   else{
    const y=floors[index].position.y;
-   camera.position.set(13,y+9,20);
+   camera.position.set(15,y+15,15);
    controls.target.set(0,y+1,0);
   }
-  controls.update();
+  controls.update();resize();updateOverlay();
  }
  floorSelect.addEventListener('change',focusFloor);
  const ray=new THREE.Raycaster(),pointer=new THREE.Vector2();let down=null;
@@ -334,12 +371,38 @@ function init3d(){
   signal.visible=signalLine.visible&&!reducedMotion;
   if(signal.visible)signal.position.copy(messagePath.getPoint(Math.max(0,progress)));
   renderer.render(scene,camera);
+  for(const avatar of avatars){
+   const show=avatar.status==='running'&&avatar.group.parent.visible&&!facade.visible;
+   avatar.bubble.hidden=!show;
+   if(!show)continue;
+   const projected=avatar.group.getWorldPosition(bubblePoint);
+   projected.y+=1.94;
+   projected.project(camera);
+   if(Math.abs(projected.x)>.9||Math.abs(projected.y)>.92){avatar.bubble.hidden=true;continue;}
+   avatar.bubble.style.left=`${(projected.x+1)*50}%`;
+   avatar.bubble.style.top=`${(1-projected.y)*50}%`;
+  }
  }
- function resize(){if(!mount.clientWidth||!mount.clientHeight)return;camera.aspect=mount.clientWidth/mount.clientHeight;camera.updateProjectionMatrix();renderer.setSize(mount.clientWidth,mount.clientHeight);}
- const observer=new ResizeObserver(resize);observer.observe(mount);resize();draw();
+ const bubblePoint=new THREE.Vector3();
+ function resize(){
+  if(!mount.clientWidth||!mount.clientHeight)return;
+  const all=floorSelect.value==='all';
+  const aspect=mount.clientWidth/mount.clientHeight;
+  const halfHeight=Math.max(all?10:7.8,(all?14:10)/aspect);
+  camera.left=-halfHeight*aspect;
+  camera.right=halfHeight*aspect;
+  camera.top=halfHeight;
+  camera.bottom=-halfHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(mount.clientWidth,mount.clientHeight);
+ }
+ const observer=new ResizeObserver(resize);observer.observe(mount);floorSelect.value='0';focusFloor();draw();
  engine={resize,sync(tasks,messages){
+  currentTasks=tasks;
+  updateOverlay();
   for(const a of avatars){
    const next=agentStatus(tasks.filter(task=>task.agentId===a.agentId));
+   a.bubble.textContent=next==='running'?'EM EXECUÇÃO':'';
    if(next!==a.status){if(a.status!=='idle')a.changedAt=performance.now();a.status=next;}
   }
   const latest=messages[0];
