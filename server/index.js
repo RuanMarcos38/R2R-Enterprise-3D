@@ -1,4 +1,5 @@
 import express from 'express';
+import {openaiDraft} from './ai/openai.js';
 import {agentModel,agentPrompt} from './agents/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,37 +93,46 @@ app.post('/api/password',(req,res)=>{
  if(!validNewPassword(newPassword))return invalidNewPassword(res);
  return saveNewPassword(newPassword,res);
 });
-const aiKeyFile=path.join(folder,'.anthropic-api-key');
-const aiKey=process.env.ANTHROPIC_API_KEY?.trim()||(fs.existsSync(aiKeyFile)?fs.readFileSync(aiKeyFile,'utf8').trim():'');
+function providerKey(name){
+ const secretFile=path.join(folder,'.'+name+'-api-key');
+ return process.env[name.toUpperCase()+'_API_KEY']?.trim()||(fs.existsSync(secretFile)?fs.readFileSync(secretFile,'utf8').trim():'');
+}
+const openaiKey=providerKey('openai');
+const aiProvider=process.env.AI_PROVIDER?.trim()||(openaiKey?'openai':'anthropic');
+const aiKey=aiProvider==='openai'?openaiKey:aiProvider==='anthropic'?providerKey('anthropic'):'';
 const aiLimit=Math.min(50,Math.max(0,Number.parseInt(process.env.AI_DAILY_LIMIT??'50',10)||0));
 const routinesAllowed=process.env.R2R_AUTO_ANALYSIS==='true';
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const aiUsed=()=>store.aiBudget?.date===day()?store.aiBudget.count:0;
 for(const task of store.tasks){
- if(task.status==='running'&&task.executor==='anthropic'){
+ if(task.status==='running'&&['openai','anthropic'].includes(task.executor)){
   task.status='failed';
   task.result='A execução anterior foi interrompida. Você pode tentar novamente.';
  }
 }
 function aiBlock(){
- if(!aiKey)return [503,'IA sem chave Anthropic configurada.'];
+ if(!aiKey)return [503,'IA sem credencial configurada para o provedor '+(aiProvider==='openai'?'OpenAI':aiProvider==='anthropic'?'Anthropic':'selecionado')+'.'];
  if(aiUsed()>=aiLimit)return [429,'Limite diário de IA atingido no painel.'];
  return null;
 }
 async function executeWithAI(task){
  const agent=agents.find(item=>item.id===task.agentId);
- const aiModel=agentModel(agent.id);
+ const aiModel=aiProvider==='openai'?(process.env.OPENAI_MODEL?.trim()||process.env.AI_MODEL?.trim()||'gpt-4.1-mini'):agentModel(agent.id);
  store.aiBudget={date:day(),count:aiUsed()+1};
- task.status='running';task.executor='anthropic';task.result=null;
+ task.status='running';task.executor=aiProvider;task.result=null;
  log('task_running','Executando com IA: '+task.title);
  try{
-  const response=await fetch('https://api.anthropic.com/v1/messages',{
+  const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title});
+  const instructions=agentPrompt(agent);
+  const response=aiProvider==='openai'
+   ?await openaiDraft({key:aiKey,model:aiModel,instructions,input})
+   :await fetch('https://api.anthropic.com/v1/messages',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(95000),
    headers:{'content-type':'application/json','anthropic-version':'2023-06-01','x-api-key':aiKey},
-   body:JSON.stringify({model:aiModel,max_tokens:900,system:agentPrompt(agent),messages:[{role:'user',content:JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title})}]})
+   body:JSON.stringify({model:aiModel,max_tokens:900,system:instructions,messages:[{role:'user',content:input}]})
   });
   if(!response.ok){
-   const errors={401:'Chave Anthropic inválida.',403:'A chave não tem permissão para executar o modelo.',404:'Modelo Anthropic indisponível para esta conta.',429:'Limite ou saldo da API Anthropic atingido.'};
+   const errors={401:'Chave do provedor de IA inválida.',403:'A chave não tem permissão para executar o modelo.',404:'Modelo de IA indisponível para esta conta.',429:'Limite ou saldo da API de IA atingido.'};
    const error=new Error(errors[response.status]||'Provedor de IA respondeu HTTP '+response.status+'.');
    error.providerStatus=response.status;
    throw error;
@@ -131,7 +141,7 @@ async function executeWithAI(task){
   const text=result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n').trim();
   if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
   task.status='completed';task.result=text.slice(0,12000);
-  task.aiExecution={provider:'anthropic',model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
+  task.aiExecution={provider:aiProvider,model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
   log('task_completed','Texto de IA registrado para revisão: '+task.title);
   return 200;
  }catch(error){
