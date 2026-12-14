@@ -79,3 +79,16 @@ O menu **Escritório 3D** incorpora decoração tridimensional própria em `src/
 **Limites atuais:** o módulo utiliza geometria procedural Three.js e materiais físicos estilizados, **não** modelos escaneados de pessoas nem a fotografia 2D convertida em modelo 3D fotorrealista. A imagem aprovada é referência de design, não uma textura panorâmica válida para todos os ângulos. A validação em produção exige redeploy pelo EasyPanel vinculado à `main`, preservação do volume `/app/state` e teste manual de WebGL no navegador real. Os botões de câmera não representam uma fotografia 360° capturada.
 
 Para testar localmente: `npm install && npm run build && node tests/office.mjs && node tests/smoke.mjs`.
+
+## Fotoarquitetura: fachada e interiores (referência do cliente)
+
+O menu **Escritório 3D** oferece, além das perspectivas WebGL já existentes, um **modo de referência fotográfica** para a fachada frontal e cada um dos cinco pavimentos. As seis imagens WebP são produzidas por \`scripts/build_archviz_assets.py\` com a fotografia do projeto autorizada pelo cliente e publicadas por \`.github/workflows/archviz-assets.yml\`. A fotografia de origem contém um indicador operacional da interface, removido na versão publicada. A composição coloca a **Presidência no 5º piso** e o **Trading no 4º piso**, sem alterar a classificação real de nenhum agente.
+
+- A fachada fotográfica permite escolher um pavimento clicando sobre ele.
+- Cada ambiente fotográfico mantém seleção dos funcionários reais e acesso ao inspetor operacional, que continua refletindo os dados da API.
+- As vistas lateral, traseira e superior permanecem WebGL tridimensional; **não afirmamos** que uma fotografia frontal reproduz precisamente essas faces. As imagens de pessoas nos ambientes são referências fotográficas, não avatares animados ou prova de execução.
+- Ao faltar o WebP na implantação, o sistema informa o erro e preserva a operação 3D anterior; a publicação das imagens e a validação de produção devem ser verificadas após o workflow.
+- A versão 3D ultrarrealista completa com texturas PBR autênticas em todos os ângulos demanda uma malha GLB validada, e não pode ser alegada como pronta apenas com imagens.
+- O código não modifica autenticação, tarefas, integrações, banco, n8n ou operações financeiras.
+
+**Operação:** o workflow GitHub Actions \`Gerar recursos arquitetonicos fotograficos\` é disparado quando a configuração e o script de fotos entram em \`main\`; ele cria e registra as seis imagens públicas em \`public/archviz\` sem copiar senhas. Verifique a etapa de publicação antes de usar.
