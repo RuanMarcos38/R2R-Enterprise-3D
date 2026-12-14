@@ -9,7 +9,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 
 const folder=fs.mkdtempSync(path.join(os.tmpdir(),'r2r-3d-test-'));
 const port=Number(process.env.TEST_PORT||39127);
-const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),DATA_DIR:folder,APP_PASSWORD:'senha-teste-somente-ci'},stdio:'pipe'});
+const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),DATA_DIR:folder,APP_PASSWORD:'senha-teste-somente-ci',ANTHROPIC_API_KEY:'',R2R_AUTO_ANALYSIS:'false'},stdio:'pipe'});
 let stderr='';
 child.stderr.on('data',b=>stderr+=String(b));
 const url='http://127.0.0.1:'+port;
@@ -30,6 +30,8 @@ try{
  let created=await call('/tasks','POST',{title:'Preparar roteiro comercial para clientes',company:'R2R Marketing Digital',agentId:2});assert.equal(created.status,201);
  assert.equal(created.data.status,'pending');
  const id=created.data.id;
+ assert.equal((await call('/tasks/'+id+'/ai','POST',{})).status,503);
+ assert.equal((await call('/ai/routines/enable','POST',{})).status,403);
  assert.equal((await call('/tasks/'+id+'/dispatch','POST',{})).status,503);
  let pending=await call('/state');assert.equal(pending.data.tasks[0].status,'pending','Não pode declarar execução sem webhook');
  assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'R&R Bronzeamento',text:'Preparar a campanha de dezembro'})).status,201);
