@@ -112,3 +112,6 @@
 .archviz-asset-error{background:#233b4a!important;color:#dfeef5}
 .archviz-asset-error .archviz-photo-title{color:#e9f4fd}
 @media(max-width:720px){.archviz-photo-frame{width:100%}.archviz-is-floor .archviz-photo-frame{max-height:50%}.archviz-agent-chip{font-size:9px;padding:4px 7px}}
+
+.archviz-mesh-status{position:absolute;right:12px;bottom:12px;z-index:3;max-width:min(440px,76%);padding:9px 13px;border-radius:7px;background:rgba(14,25,37,.88);border:1px solid #63869a;color:#e4eff2;font:600 11px 'DM Sans',Arial,sans-serif;pointer-events:none}
+.archviz-mesh-status[hidden]{display:none!important}
