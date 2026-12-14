@@ -92,3 +92,11 @@ O menu **Escritório 3D** oferece, além das perspectivas WebGL já existentes, 
 - O código não modifica autenticação, tarefas, integrações, banco, n8n ou operações financeiras.
 
 **Operação:** o workflow GitHub Actions \`Gerar recursos arquitetonicos fotograficos\` é disparado quando a configuração e o script de fotos entram em \`main\`; ele cria e registra as seis imagens públicas em \`public/archviz\` sem copiar senhas. Verifique a etapa de publicação antes de usar.
+
+### Malha tridimensional texturizada (GLB)
+
+O modo *Lateral*, *Fundos* e *Superior* agora tenta carregar \`public/archviz/building.glb\` com \`GLTFLoader\` para exibir uma **malha 3D real** com materiais e texturas geradas a partir da fotografia de referência. O arquivo é validado e publicado no repositório por \`.github/workflows/archviz-glb.yml\`, com limite de 95 MB e verificação da estrutura binária. O modelo não altera os dados de funcionários; seus rostos e telas são apenas elementos visuais.
+
+**Limitações técnicas:** a geração por uma única fotografia não garante fidelidade geométrica das fachadas não vistas e nem os interiores de todos os ambientes. O modelo gerado por IA requer revisão visual humana. Se falhar o download ou parse do GLB, o Escritório 3D preserva automaticamente o renderizador funcional anterior e sinaliza que o modelo não está disponível. A vista frontal/interior fotográfica continua sendo a representação visual de referência.
+
+Todos os serviços operacionais e os comandos de agentes seguem separados do modelo 3D.
