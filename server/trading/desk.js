@@ -13,7 +13,7 @@ export const TRADING_TEAM=[
  ['Operador Simulado Forex A','FOREX','Execução simulada de moedas'],
  ['Operador Simulado Forex B','FOREX','Execução simulada de risco'],
  ['Operador Simulado Forex C','FOREX','Gestão de ordens simuladas']
-].map(([name,market,role],i)=>({id:25+i,name,company:TRADING_COMPANY,market,role,team:role.startsWith('Análise')?'analysis':'operations'}));
+].map(([name,market,role],i)=>({id:25+i,name,company:TRADING_COMPANY,market,role,team:(i%5)<2?'analysis':'operations'}));
 
 const VALID_MARKETS=['B3','FOREX'];
 const FRESH_MS=5*60*1000;
