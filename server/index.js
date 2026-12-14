@@ -77,6 +77,8 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  if(!task)return res.status(404).json({error:'Tarefa não encontrada'});
  if(!['pending','failed'].includes(task.status))return res.status(409).json({error:'Tarefa já encaminhada'});
  const address=process.env.N8N_WEBHOOK_URL;
+ const headerName=process.env.N8N_WEBHOOK_HEADER?.toLowerCase()||'x-r2r-token';
+ if(!['x-r2r-token','x-sdr-token'].includes(headerName))return res.status(503).json({error:'Cabeçalho de autenticação do webhook inválido'});
  if(!address)return res.status(503).json({error:'Webhook n8n ainda não configurado. Nenhuma ação externa foi executada.'});
  let url;try{url=new URL(address)}catch{return res.status(503).json({error:'Webhook inválido'})}
  if(url.protocol!=='https:'&&url.hostname!=='localhost'&&url.hostname!=='127.0.0.1')return res.status(503).json({error:'Configure URL HTTPS para integração'});
@@ -85,7 +87,7 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),15000);
  let response, outcome;
- try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{'x-r2r-token':process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
+ try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{[headerName]:process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
  if(response.ok && process.env.N8N_WEBHOOK_TOKEN && response.headers.get('content-type')?.includes('application/json')){
   try{outcome=await response.json();}catch(error){if(controller.signal.aborted)throw error;}
  }
