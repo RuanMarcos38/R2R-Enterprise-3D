@@ -1,5 +1,5 @@
 # R2R Enterprise 3D
-Centro de comando empresarial 3D, autohospedável no EasyPanel/Hostinger, com **R2R Marketing Digital**, **R&R Estratégia & Performance** e **R&R Bronzeamento**. São **23 profissionais departamentais e um CEO digital** cadastrados.
+Centro de comando empresarial 3D, autohospedável no EasyPanel/Hostinger, com **R2R Marketing Digital**, **R&R Estratégia & Performance** e **R&R Bronzeamento**. O núcleo original possui **23 profissionais departamentais e um CEO digital**, preservados; a extensão Trading adiciona **10**, totalizando **34 agentes cadastrados**.
 
 ## Estado real (MVP)
 - Escritório 3D com três salas, mesas, computadores, avatares clicáveis e controles de câmera.
@@ -43,3 +43,28 @@ node server/index.js --issue-reset-code IDENTIFICADOR_DA_SOLICITACAO
 ```
 
 O comando usa o mesmo `DATA_DIR` do servidor, grava apenas o resumo criptográfico do código e mostra o código uma única vez ao responsável. Entregue-o ao solicitante verificado de forma privada. O código expira em 15 minutos, é associado à solicitação e só pode ser usado uma vez. Uma nova emissão invalida a anterior. Uma redefinição bem-sucedida salva a senha no volume e encerra as sessões existentes.
+
+
+## 5º pavimento: Mesa de Trading B3 & Forex (extensão isolada)
+
+O prédio conserva as três empresas originais e a Presidência Digital e **ganha um quinto piso** (novo núcleo de pesquisa de mercados, não uma quarta empresa jurídica). O cadastro passa de 24 para **34 agentes digitais**. O andar adicional tem dez funções: cinco B3 (2 analistas, 3 operadores de **simulação**) e cinco Forex (2 analistas, 3 operadores de **simulação**). As fichas ficam em `server/agents/25.md` a `34.md`. O seletor de pavimento permite visitar o novo ambiente sem alterar os anteriores.
+
+### Capacidade efetivamente implementada
+
+- Os agentes podem receber tarefas e preparar **rascunhos de análise** com a IA existente, quando configurada; não são operadores autônomos com acesso a bolsa ou corretora.
+- A aba Trading permite registrar **cotações manuais**, sempre identificadas como *não verificadas*, com nome de fonte e hora de registro, sem inventar dados nem alegar feed ao vivo.
+- Métricas do histórico de observações: bid, ask, spread em bps, SMA5/SMA20 quando há 5/20 amostras, variação percentual e volatilidade por amostras. Não são sinais automáticos de entrada/saída.
+- Simulador isolado com estado desligado por padrão, ativação manual, operadores autorizados, cotações dos últimos cinco minutos e valor nocional máximo de 10.000 unidades da moeda de cotação por ordem. Todas as operações contêm `mode:paper`, `sourceType:manual-unverified` e não geram transferência ou envio a corretora.
+- `POST /api/trading/orders` rejeita **todas** as ordens com dinheiro real. O envio de tarefas desta mesa pelo webhook n8n existente também é bloqueado para evitar reutilização indevida de fluxos de cobrança, e-mail ou negociação.
+- O histórico é persistido no mesmo volume local previsto anteriormente, em um campo independente `store.trading`. Nenhum registro das empresas existentes é migrado ou excluído.
+
+### Sessões e limites
+
+- B3: o painel mostra **janela indicativa** de ações em dias úteis, 10h às 17h55 de Brasília, sujeito a calendário, feriados, segmentos, leilões e mudanças da B3. Verifique o horário oficial antes de qualquer uso.
+- Forex: funcionamento normalmente **24 horas em cinco dias da semana (24/5)**, com fechamento no fim de semana, horários e indisponibilidade variando por corretora. O monitoramento da infraestrutura pode operar 24/7, mas **negociação Forex não funciona 24/7**.
+- Nenhum dado de cotação em tempo real é buscado pelo aplicativo atualmente. Sem integração aprovada, não há base para declarar que preços, métricas ou ordens foram executados no mercado.
+- Para uma eventual integração real, seria necessário outro projeto com autorização de corretora, compliance aplicável, autenticação independente, verificação oficial de preços/sessões, gestão de risco mais robusta, auditoria e autorização explícita. **Não está habilitado neste código**.
+
+### Testes
+
+O teste `node tests/smoke.mjs` confere o cadastro dos 34 agentes, separação das duas equipes, proteção das rotas, ingestão manual, cálculo de métricas, habilitação/desabilitação de simulações, limites, operação por analista bloqueada e proibição de ordens reais.
