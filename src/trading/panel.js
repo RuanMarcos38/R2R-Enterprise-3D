@@ -4,6 +4,7 @@ export function tradingPage(){
   <div><div class="eyebrow">5º PAVIMENTO · MESA DE MERCADOS</div><h2>Day Trade · B3 e Forex</h2><p class="note">10 especialistas digitais: 5 B3 e 5 Forex · 2 analistas e 3 operadores de simulação em cada mercado. Análises com dados identificados; nenhuma ordem é enviada a corretoras.</p></div>
   <div class="trading-paper-status"><strong id="paperModeLabel">Simulação desativada</strong><button id="togglePaper" class="refresh" type="button">Ativar paper trading</button><small>DINHEIRO REAL: BLOQUEADO</small></div>
  </section>
+ <section class="panel" id="financialMacro"></section>
  <div id="marketSessions" class="market-sessions"></div>
  <div class="tasksgrid trading-layout">
   <section class="panel">
@@ -77,6 +78,7 @@ export function bindTrading({api,notify,load,getTrading,esc}){
 }
 export function renderTrading(data,esc){
  const mode=document.getElementById('paperModeLabel');if(!mode)return;
+ renderFinancial(document.getElementById('financialMacro'),data,esc);
  mode.textContent=data.paperEnabled?'Simulação ativada · paper':'Simulação desativada';
  document.getElementById('togglePaper').textContent=data.paperEnabled?'Desativar simulador':'Ativar paper trading';
  const sessions=data.sessions||{};
@@ -90,4 +92,15 @@ export function renderTrading(data,esc){
  const team=data.team||[];
  document.getElementById('tradingTeam').innerHTML=['B3','FOREX'].map(market=>'<div class="trading-team"><b>'+market+' · '+team.filter(x=>x.market===market).length+' especialistas</b>'+team.filter(x=>x.market===market).map(a=>'<div><span>'+esc(a.name)+'</span><small>'+(a.team==='analysis'?'Análise':'Operação simulada')+'</small></div>').join('')+'</div>').join('');
  document.getElementById('paperOrders').innerHTML=(data.paperOrders||[]).length?(data.paperOrders||[]).slice(0,12).map(o=>'<div class="paper-order"><b>'+esc(o.market)+' · '+esc(o.symbol)+'</b><span>'+esc(o.side)+' · '+money(o.quantity)+' × '+money(o.fillPrice)+'</span><small>SIMULADO · '+new Date(o.createdAt).toLocaleString('pt-BR')+'</small></div>').join(''):'<p class="note">Nenhuma operação simulada registrada.</p>';
+}
+export const financialMoney=(n,c)=>typeof n==='number'?new Intl.NumberFormat('pt-BR',{style:'currency',currency:c}).format(n):'—';
+export function financialLabel(data,id){
+ const r=data?.financial?.traders?.find(x=>x.agentId===id);
+ return r?{text:'Operado '+financialMoney(r.turnover,r.currency)+'\nP&L '+financialMoney(r.pnl,r.currency),color:r.pnl>0?'#8ef0a8':r.pnl<0?'#ff9b9b':'#eee'}:{text:'Sem dados da corretora',color:'#e3e3e3'};
+}
+export function renderFinancial(el,data,esc,compact=false){
+ if(!el)return;
+ const f=data.financial||{},rows=f.traders||[];
+ const fields=[['Operado','turnover'],['Exposição','exposure'],['Lucros','positive'],['Perdas','negative'],['Resultado líquido','pnl']];
+ el.innerHTML='<h2>Resultado financeiro · B3 / Forex</h2><p class="note">'+(f.status==='received'?'Dados recebidos do adaptador · '+esc(new Date(f.asOf).toLocaleString('pt-BR'))+' · Cobertura '+f.coverage+'/6 operadores':'Corretora sem dados disponíveis · nenhum valor real confirmado')+'</p><div class="finance-totals">'+['BRL','USD'].map(c=>{const t=f.totals?.find(x=>x.currency===c)||{};return '<div><b>'+c+'</b>'+fields.map(([label,k])=>'<div class="finance-line"><span>'+label+'</span><strong class="'+(k==='pnl'||k==='positive'||k==='negative'?(t[k]>0?'finance-up':t[k]<0?'finance-down':''):'')+'">'+financialMoney(t[k],c)+'</strong></div>').join('')+'</div>'}).join('')+'</div>'+(compact?'':'<div class="finance-traders">'+(data.team||[]).filter(a=>a.team==='operations').map(a=>{const r=rows.find(x=>x.agentId===a.id);return '<div><b>'+esc(a.name)+'</b><small>'+esc(r?.broker||'Sem conexão')+'</small><span>Operado: '+financialMoney(r?.turnover,r?.currency||'BRL')+'</span><span>Exposição: '+financialMoney(r?.exposure,r?.currency||'BRL')+'</span><strong class="'+(r?.pnl>0?'finance-up':r?.pnl<0?'finance-down':'')+'">P&L: '+financialMoney(r?.pnl,r?.currency||'BRL')+'</strong><small>Realizado: '+financialMoney(r?.realized,r?.currency||'BRL')+' · Aberto: '+financialMoney(r?.unrealized,r?.currency||'BRL')+'</small></div>'}).join('')+'</div>');
 }
