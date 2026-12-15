@@ -460,7 +460,8 @@ function init3d(){
  let messageParticipants=[];
  const visitStatus=document.createElement('div');visitStatus.className='office-visit-status';visitStatus.hidden=true;mount.appendChild(visitStatus);
  let currentVisit=null;
- function startInteractionVisit(message){
+ let nextPeerVisitAt=0,peerCycle=0;
+ function startInteractionVisit(message,{ambient=false}={}){
   const from=state.agents.find(a=>a.id===message.fromAgentId),to=state.agents.find(a=>a.id===message.toAgentId);
   if(!permittedInteraction(from,to))return;
   const visitor=avatars.find(a=>a.agentId===from.id),recipient=avatars.find(a=>a.agentId===to.id);
@@ -474,8 +475,8 @@ function init3d(){
   const path=visitPath(THREE,startWorld,endWorld);
   const startedAt=performance.now();
   const duration=from.company===to.company?8500:16000;
-  currentVisit={visitor,recipient,originalParent,path,startedAt,duration,fromName:from.name,toName:to.name};
-  visitStatus.hidden=false;visitStatus.textContent=from.name+' → '+to.name+' · visita visualizada no ambiente 3D';
+  currentVisit={visitor,recipient,originalParent,path,startedAt,duration,fromName:from.name,toName:to.name,ambient};
+  visitStatus.hidden=false;visitStatus.textContent=from.name+' → '+to.name+(ambient?' · encontro visual de rotina':' · visita autorizada e registrada');
  }
  function finishInteractionVisit(){
   if(!currentVisit)return;
@@ -540,6 +541,17 @@ function init3d(){
   const progress=(now-messageAt)/4200;
   const exchanging=Boolean(messagePath&&progress<1&&!reducedMotion);
   advanceInteractionVisit(now);
+  // Ambient colleague meetings are local to ONE sector; they do not register
+  // communications, change backend state or impersonate intersector activity.
+  if(!reducedMotion&&!currentVisit&&now>=nextPeerVisitAt){
+   const sectors=[...companies,tradingUnit];
+   const sector=sectors[peerCycle%sectors.length];peerCycle++;
+   const colleagues=state.agents.filter(agent=>agent.company===sector);
+   const from=colleagues[Math.floor(peerCycle/4)%colleagues.length];
+   const to=colleagues[(Math.floor(peerCycle/4)+1)%colleagues.length];
+   if(from&&to&&permittedInteraction(from,to))startInteractionVisit({fromAgentId:from.id,toAgentId:to.id},{ambient:true});
+   nextPeerVisitAt=now+14500;
+  }
   // Each employee performs a local patrol in a loop. This is visual presence,
   // not proof that the employee executed an autonomous AI task.
   // Employees never leave their own sector unless a permitted recorded interaction
