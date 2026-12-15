@@ -114,3 +114,17 @@ O agente executivo ID 1 passa a se chamar **Ruan Marcos**. O menu **Comunicaçã
 - Os demais agentes ainda não são autônomos e o sistema não afirma reunião concluída ou tarefa executada apenas porque um avatar se movimentou.
 
 Nenhuma migração de dados e nenhum acesso entre bancos de empresas foram introduzidos. O histórico anterior de mensagens permanece legível mesmo sem IDs de remetente/destinatário.
+
+
+## Modo operacional 3D exclusivo — sem imagens estáticas na interface
+
+A partir desta atualização, o Escritório abre **sempre com Three.js interativo**, em visualização de prédio inteiro. Nenhum dos botões *Frente*, *Interior*, *Lateral*, *Fundos*, *Superior* ou *Operação ao vivo* exibe fotografia 2D ou substitui os funcionários em movimento por uma malha arquitetônica estática. A câmera pode ser girada e aproximada livremente.
+
+- Os 34 avatares têm ciclos de deslocamento local e retorno às mesas, distribuídos por intervalo para reduzir aglomeração.
+- Colegas do mesmo setor realizam encontros visuais periódicos, sem registrar mensagem falsa nem marcar tarefa como concluída.
+- Agentes de setores diferentes **nunca** iniciam encontros automáticos entre si. Contato entre empresas exige mensagem autorizada para a Presidência; apenas o backend cria esses registros.
+- Deslocamentos relacionados a mensagens são visualizados no ambiente e cada visitante retorna ao setor de origem.
+- Com configuração de acessibilidade de movimento reduzido, os deslocamentos decorativos são desativados.
+- O sistema continua usando modelos geométricos animados de Three.js: **não são personagens fotográficos nem motion capture realista**. Modelos humanos GLB licenciados, rigging e animações de caminhada de alta fidelidade exigem trabalho adicional.
+
+As fotografias e a malha de referência anteriores permanecem como arquivos do repositório apenas para histórico, sem serem carregados nem exibidos pelo Escritório 3D.

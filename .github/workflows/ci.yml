@@ -19,3 +19,4 @@ jobs:
       - run: node tests/office.mjs
       - run: node tests/interactions.mjs
       - run: node tests/archviz-assets.mjs
+      - run: node tests/live-office.mjs

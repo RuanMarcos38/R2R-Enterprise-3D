@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const source=fs.readFileSync('src/main.js','utf8');
+assert(!source.includes('createPhotographicOffice'),'No static facade/photo overlay is allowed in the live office');
+assert(!source.includes('createArchvizMeshStage'),'Static GLB should not hide living agents on any camera angle');
+assert(source.includes("activeView='live'"),'Interactive office must be default');
+assert(source.includes('renderer.render(scene,camera)'),'WebGL scene must render continuously');
+assert(source.includes('a.nextPatrolAt'),'All agents must schedule loop walking');
+assert(source.includes('startInteractionVisit({fromAgentId:from.id,toAgentId:to.id},{ambient:true})'),'Ambient colleagues meet in their own sector');
+assert(source.includes('if(!permittedInteraction(from,to))return;'),'Disallowed visits must be rejected');
+assert(source.includes("if(latest.fromAgentId&&latest.toAgentId)startInteractionVisit(latest)"),'Recorded CEO visits remain available');
+console.log('Live office: photo disabled, interactive render enabled, colleague movements loop');
