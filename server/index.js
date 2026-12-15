@@ -297,6 +297,7 @@ function reportLocal(t,kind){
   store.messages.unshift({id:crypto.randomUUID(),fromCompany:agent.company,toCompany:ceo.company,fromAgentId:agent.id,toAgentId:ceo.id,text:('Diagnóstico automático · '+report).slice(0,500),at:now});
  }
  log('task_completed','Consulta local concluída: '+t.title);
+ console.log('R2R fila: consulta local concluída',kind,'pendentes',store.tasks.filter(item=>item.status==='pending').length);
 }
 let draining=false;
 async function drainQueue(){
