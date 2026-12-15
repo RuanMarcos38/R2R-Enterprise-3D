@@ -176,13 +176,14 @@ app.post('/api/bridge/claim',(req,res)=>{
 });
 async function throughN8n(task,instructions,input){
  const ticket=crypto.randomBytes(32).toString('hex'),item={id:task.id,prompt:instructions+'\nSomente análise interna em português. Não execute ações externas.\n'+input,until:Date.now()+60000};
- tickets.set(ticket,item);
+ tickets.set(ticket,item);task.bridge='requested';
  try{
  const r=await fetch('https://n8n-n8n.ke4n49.easypanel.host/webhook/r2r-enterprise-internal-v1',{method:'POST',redirect:'error',signal:AbortSignal.timeout(95000),headers:{'content-type':'application/json'},body:JSON.stringify({ticket})});
+ task.bridge=item.claimed?'authenticated':'unconfirmed';
  if(!r.ok)throw Error((item.claimed?'Autenticação aceita. ':'Autenticação não concluída. ')+'n8n HTTP '+r.status+' · confira a execução no fluxo Analise autenticada v1');
  const o=await r.json();
  if(!item.claimed||o.taskId!==task.id||!/^\d+$/.test(o.executionId)||typeof o.evidence!=='string'||!o.evidence.trim())throw Error('n8n sem evidência correlacionada');
- task.n8nExecutionId=String(o.executionId);
+ task.bridge='completed';task.n8nExecutionId=String(o.executionId);
  return {ok:true,json:async()=>({id:'n8n-'+o.executionId,model:'gpt-4.1-mini',content:[{type:'text',text:o.evidence}]})};
  }finally{tickets.delete(ticket)}
 }
@@ -229,6 +230,58 @@ app.use('/api',(req,res,next)=>{
  if(!expires||expires<Date.now()){sessions.delete(token);return res.status(401).json({error:'Sessão inválida ou expirada'});}
  next();
 });
+const waBase='https://r2rmarketingdigital-evolution-api.ke4n49.easypanel.host';
+const waKeys=Object.keys(divisions),waLocks=new Set(),waCache={};
+const waName=k=>'enterprise3d-r2r-'+k;
+const waFile=k=>path.join(folder,'.wa-'+k+'.json');
+function waKey(k){try{return JSON.parse(fs.readFileSync(waFile(k),'utf8')).key}catch{return null}}
+function waList(){return waKeys.map(k=>({key:k,company:divisions[k],name:waName(k),status:!waKey(k)?'Não criada':Date.now()-(waCache[k]?.time||0)>300000?'Verificar':waCache[k].status}))}
+async function waCall(route,key,data){
+ const r=await fetch(waBase+route,{method:data?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(15000),headers:{apikey:key,'content-type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});
+ if(!r.ok)throw Error('Evolution HTTP '+r.status);
+ return r.json()
+}
+async function waCheck(k){
+ const status=await waCall('/instance/connectionState/'+waName(k),waKey(k));
+ if(status.instance?.instanceName!==waName(k))throw Error('Instância não confirmada');
+ return waCache[k]={time:Date.now(),status:status.instance.state==='open'?'Conectado':'Pareamento pendente'}
+}
+app.post('/api/whatsapp/:division/:action',async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ const {division:k,action}=req.params;
+ if(!waKeys.includes(k)||!['create','check','pair','send'].includes(action))return res.sendStatus(404);
+ const {admin,password,number,text,confirm}=req.body||{},name=waName(k);
+ if(!['create','check'].includes(action)&&(!process.env.APP_PASSWORD||typeof password!=='string'||!equal(password,process.env.APP_PASSWORD)))return res.status(403).json({error:'Confirme a senha do painel.'});
+ if(waLocks.has(k))return res.status(409).json({error:'Operação em andamento.'});
+ waLocks.add(k);
+ try{
+  if(action==='create'){
+   if(fs.existsSync(waFile(k))||typeof admin!=='string'||!/^[!-~]{12,512}$/.test(admin))return res.status(400).json({error:'Verifique a chave de criação ou a instância existente.'});
+   const key=crypto.randomBytes(32).toString('hex');
+   const created=await waCall('/instance/create',admin,{instanceName:name,integration:'WHATSAPP-BAILEYS',token:key,qrcode:false,readMessages:false,readStatus:false,alwaysOnline:false});
+   if(created.instance?.instanceName!==name)throw Error('Criação não confirmada');
+   fs.writeFileSync(waFile(k),JSON.stringify({key}),{mode:0o600,flag:'wx'});
+   log('whatsapp','Instância criada para '+divisions[k]);
+  }
+  if(!waKey(k))return res.status(409).json({error:'Crie a instância desta empresa.'});
+  const {status}=await waCheck(k);
+  if(action==='pair'&&status!=='Conectado'){
+   const qr=await waCall('/instance/connect/'+name,waKey(k));
+   if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(qr.base64||''))throw Error('QR indisponível');
+   return res.json({status,qr:qr.base64})
+  }
+  if(action==='send'){
+   if(status!=='Conectado'||confirm!==true||typeof number!=='string'||!/^\d{10,15}$/.test(number)||typeof text!=='string'||!text.trim()||text.length>3000)return res.status(400).json({error:'Confira conexão, número e texto.'});
+   const receipt=await waCall('/message/sendText/'+name,waKey(k),{number,text:text.trim()});
+   if(!receipt.key?.id)throw Error('Envio sem confirmação');
+   log('whatsapp',divisions[k]+' · solicitação aceita pela Evolution · '+receipt.key.id);
+   return res.json({status,receipt:receipt.key.id})
+  }
+  res.json({status})
+ }catch(e){delete waCache[k];res.status(502).json({error:(/^Evolution HTTP \d+$/.test(e.message)?e.message:'Operação sem confirmação')+' · '+divisions[k]+'. Verifique a instância antes de repetir.'})}
+ finally{waLocks.delete(k)}
+});
+
 app.post('/api/mcp',enterpriseMcp);
 app.post('/api/password',(req,res)=>{
  const {currentPassword,newPassword}=req.body||{};
@@ -585,7 +638,13 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
 });
 if(routinesAllowed)setImmediate(()=>runDaily().catch(()=>console.error('Falha no ciclo inicial')));
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
-app.get('/api/state',(_req,res)=>res.json({...store,operations:crmSummary(),tasks:store.tasks.map(t=>({...t,queueReason:queueReason(t)})),agents,integrations:{n8n:store.tasks.some(t=>t.n8nExecutionId)||!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey||store.tasks.some(t=>t.n8nExecutionId),whatsapp:false,crm:true,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
+function integrationView(){
+ const recent=store.tasks.filter(t=>t.bridge||t.n8nExecutionId||t.aiExecution).sort((a,b)=>String(b.startedAt||b.createdAt).localeCompare(String(a.startedAt||a.createdAt)))[0];
+ const bridge=recent?.bridge||(recent?.n8nExecutionId?'completed':'unknown');
+ const channels=waList();
+ return {channels,whatsapp:channels.filter(x=>x.status==='Conectado').length===waKeys.length,bridge,external:!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),direct:!!aiKey,viaN8n:aiProvider==='openai'&&!aiKey,paused:!!store.queuePause};
+}
+app.get('/api/state',(_req,res)=>res.json({...store,operations:crmSummary(),tasks:store.tasks.map(t=>({...t,queueReason:queueReason(t)})),agents,integrations:{n8n:store.tasks.some(t=>t.n8nExecutionId)||!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey||store.tasks.some(t=>t.n8nExecutionId),...integrationView(),crm:true,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
  const {company,agentId,title,instructions}=req.body??{};
  const agent=agents.find(a=>a.id===Number(agentId));
