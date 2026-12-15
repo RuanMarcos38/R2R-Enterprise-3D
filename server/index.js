@@ -82,12 +82,42 @@ app.post('/api/password/reset',(req,res)=>{
  try{fs.unlinkSync(resetFile);}catch{return invalid();}
  return saveNewPassword(newPassword,res);
 });
+// Stateless MCP over HTTP. Read-only tools, no task content or credentials.
+function enterpriseMcp(req,res){
+ res.set('Cache-Control','no-store');
+ const {id,method,params={},jsonrpc}=req.body??{};
+ const reply=result=>res.json({jsonrpc:'2.0',id,result});
+ const error=(code,message)=>res.json({jsonrpc:'2.0',id:id??null,error:{code,message}});
+ if(jsonrpc!=='2.0'||typeof method!=='string'||!params||typeof params!=='object'||Array.isArray(params))return error(-32600,'Invalid Request');
+ if(id===undefined)return res.status(202).end();
+ if(typeof id!=='string'&&!Number.isInteger(id))return error(-32600,'Invalid id');
+ if(method==='initialize')return reply({protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'r2r-enterprise',version:'1.0.0'}});
+ if(method==='ping')return reply({});
+ const tools=[
+  {name:'listar_agentes',description:'Consulta os agentes cadastrados e suas funções.'},
+  {name:'resumo_tarefas',description:'Conta tarefas por estado sem divulgar o conteúdo.'}
+ ];
+ if(method==='tools/list')return reply({tools:tools.map(t=>({...t,inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}}))});
+ if(method!=='tools/call')return error(-32601,'Method not found');
+ const args=params.arguments===undefined?{}:params.arguments;
+ if(!tools.some(t=>t.name===params.name)||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)return error(-32602,'Invalid params');
+ const data=params.name==='listar_agentes'?agents.map(({id,name,company,role})=>({id,name,company,role})):store.tasks.reduce((counts,{status})=>{counts[status]=(counts[status]||0)+1;return counts},Object.create(null));
+ return reply({content:[{type:'text',text:JSON.stringify(data)}]});
+}
+app.all('/api/mcp',(req,res,next)=>{
+ if(req.get('origin')&&req.get('origin')!=='https://'+req.get('host'))return res.sendStatus(403);
+ if(req.method!=='POST')return res.set('Allow','POST').sendStatus(405);
+ const secret=process.env.R2R_MCP_TOKEN?.trim();
+ if(secret?.length>=32&&equal(req.get('authorization')||'','Bearer '+secret))return enterpriseMcp(req,res);
+ next();
+});
 app.use('/api',(req,res,next)=>{
  const token=(req.get('authorization')||'').replace(/^Bearer /,'');
  const expires=sessions.get(token);
  if(!expires||expires<Date.now()){sessions.delete(token);return res.status(401).json({error:'Sessão inválida ou expirada'});}
  next();
 });
+app.post('/api/mcp',enterpriseMcp);
 app.post('/api/password',(req,res)=>{
  const {currentPassword,newPassword}=req.body||{};
  if(typeof currentPassword!=='string'||!process.env.APP_PASSWORD||!equal(currentPassword,process.env.APP_PASSWORD))return res.status(403).json({error:'Senha atual inválida.'});
