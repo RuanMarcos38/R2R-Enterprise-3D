@@ -165,6 +165,7 @@ function syncMessageAgents(){
   const agents=state.agents.filter(a=>a.company===company);
   field.innerHTML=agents.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join('');
   if(agents.some(a=>String(a.id)===old))field.value=old;
+  if(select==='toAgent'&&from.value===to.value&&field.value===document.getElementById('fromAgent').value&&agents.length>1)field.value=String(agents.find(a=>String(a.id)!==document.getElementById('fromAgent').value).id);
  }
 }
 async function submitMessage(e){
@@ -172,7 +173,7 @@ async function submitMessage(e){
  const fromCompany=document.getElementById('fromCompany').value,toCompany=document.getElementById('toCompany').value;
  const fromAgentId=Number(document.getElementById('fromAgent').value),toAgentId=Number(document.getElementById('toAgent').value);
  if(!permittedInteraction(state.agents.find(a=>a.id===fromAgentId),state.agents.find(a=>a.id===toAgentId))){notify('Setores diferentes só podem interagir por meio da Presidência.',true);return;}
- try{await api('/messages','POST',{fromCompany,toCompany,fromAgentId,toAgentId,text:document.getElementById('messageText').value});document.getElementById('messageText').value='';notify('Interação registrada e visita iniciada no escritório 3D');await load();}catch(error){notify(error.message,true)}
+ try{await api('/messages','POST',{fromCompany,toCompany,fromAgentId,toAgentId,text:document.getElementById('messageText').value});document.getElementById('messageText').value='';notify('Interação registrada; visualize o deslocamento no Escritório 3D.');engine?.showLive();await load();}catch(error){notify(error.message,true)}
 }
 async function taskAction(e){const b=e.target.closest('button[data-task]');if(!b)return;const id=b.dataset.task;try{if(b.dataset.action==='ai'){await runTaskInOffice(id);notify('Texto de IA gerado para revisão.')}else if(b.dataset.action==='dispatch'){if(!confirm('Enviar a tarefa ao fluxo n8n configurado?'))return;const result=await api('/tasks/'+id+'/dispatch','POST',{});notify(result.status==='completed'?'Execução confirmada pelo n8n.':'Webhook n8n recebeu a tarefa; execução ainda não comprovada.')}else{const evidence=prompt('Descreva a evidência de execução real (mínimo 10 caracteres):');if(!evidence)return;await api('/tasks/'+id+'/complete','POST',{confirm:true,evidence});notify('Conclusão registrada com a evidência fornecida.')}await load();}catch(e){await load();notify(e.message,true)}}
 async function enableAIRoutines(){
@@ -402,7 +403,7 @@ function init3d(){
  const cameraBar=document.createElement('div');cameraBar.className='office-camera-bar';
  cameraBar.setAttribute('role','group');cameraBar.setAttribute('aria-label','Ângulos da câmera 3D');
  const viewpoints=[
-  ['Frente','front'],['Lateral','side'],['Fundos','rear'],['Superior','top'],['Interior','inside']
+  ['Frente','front'],['Lateral','side'],['Fundos','rear'],['Superior','top'],['Interior','inside'],['Operação ao vivo','live']
  ];
  let activeView='front';
  const cameraButtons=[];
@@ -439,6 +440,7 @@ function init3d(){
    if(activeView==='side')camera.position.set(42,19,0);
    else if(activeView==='rear')camera.position.set(0,19,-42);
    else if(activeView==='top')camera.position.set(22,49,23);
+   else if(activeView==='live')camera.position.set(22,20,38);
    else camera.position.set(19,19,42);
   } else{
    const y=floors[index].position.y;
@@ -483,7 +485,7 @@ function init3d(){
   const startedAt=performance.now();
   const duration=from.company===to.company?8500:16000;
   currentVisit={visitor,recipient,originalParent,path,startedAt,duration,fromName:from.name,toName:to.name};
-  visitStatus.hidden=false;visitStatus.textContent=from.name+' → '+to.name+' · encontro registrado';
+  visitStatus.hidden=false;visitStatus.textContent=from.name+' → '+to.name+' · visita visualizada no ambiente 3D';
  }
  function finishInteractionVisit(){
   if(!currentVisit)return;
@@ -605,7 +607,7 @@ function init3d(){
   renderer.setSize(mount.clientWidth,mount.clientHeight);
  }
  const observer=new ResizeObserver(resize);observer.observe(mount);floorSelect.value='all';activeView='front';focusFloor();draw();
- engine={resize,follow(agentId){
+ engine={resize,showLive(){floorSelect.value='all';activeView='live';focusFloor();setView('office');},follow(agentId){
   const avatar=avatars.find(item=>item.agentId===agentId);
   if(!avatar)return;
   selected=agentId;
