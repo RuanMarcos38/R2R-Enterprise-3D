@@ -165,7 +165,11 @@ app.all('/api/mcp',(req,res,next)=>{
 const tickets=new Map();
 app.post('/api/bridge/claim',(req,res)=>{
  res.set('Cache-Control','no-store');
- const ticket=req.body?.ticket,item=tickets.get(ticket);
+ const body=req.body;
+ const raw=body?.ticket??(body&&Object.keys(body).length===1?body['']:undefined);
+ const ticket=typeof raw==='string'?raw.trim().replace(/^=(?=[a-f0-9]{64}$)/,''):'';
+ const item=tickets.get(ticket);
+ if(!item)console.warn('R2R autenticação n8n:',!ticket?'campo ticket ausente':!/^[a-f0-9]{64}$/.test(ticket)?'formato inválido':'ticket expirado, reutilizado ou de outra instância');
  if(!item||Date.now()>item.until)return res.sendStatus(403);
  tickets.delete(ticket);item.claimed=true;
  res.json({id:item.id,prompt:item.prompt});
@@ -175,7 +179,7 @@ async function throughN8n(task,instructions,input){
  tickets.set(ticket,item);
  try{
  const r=await fetch('https://n8n-n8n.ke4n49.easypanel.host/webhook/r2r-enterprise-internal-v1',{method:'POST',redirect:'error',signal:AbortSignal.timeout(95000),headers:{'content-type':'application/json'},body:JSON.stringify({ticket})});
- if(!r.ok)throw Error('n8n HTTP '+r.status+' · confira a execução no fluxo Analise autenticada v1');
+ if(!r.ok)throw Error((item.claimed?'Autenticação aceita. ':'Autenticação não concluída. ')+'n8n HTTP '+r.status+' · confira a execução no fluxo Analise autenticada v1');
  const o=await r.json();
  if(!item.claimed||o.taskId!==task.id||!/^\d+$/.test(o.executionId)||typeof o.evidence!=='string'||!o.evidence.trim())throw Error('n8n sem evidência correlacionada');
  task.n8nExecutionId=String(o.executionId);
@@ -301,7 +305,14 @@ async function executeWithAI(task){
  task.startedAt=new Date().toISOString();delete task.failedAt;task.status='running';task.executor=aiProvider;task.result=null;
  log('task_running','Executando com IA: '+task.title);
  try{
-  const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title});
+  const companyTasks=store.tasks.filter(t=>t.id!==task.id&&(agent.id===1||t.company===agent.company));
+  const internal={fila:{},atendimentos:{},origem:'Registros internos R2R, sem consulta a serviços externos'};
+  for(const t of companyTasks)internal.fila[t.status]=(internal.fila[t.status]||0)+1;
+  for(const c of crmSummary().filter(c=>agent.id===1||c.company===agent.company)){
+   internal.atendimentos[c.company]={total:c.cases.length,abertos:c.cases.filter(x=>x.stage==='open').length};
+  }
+  if(agent.company===TRADING_COMPANY)internal.simulador={mercado:agent.market,ordens:(store.trading?.paperOrders||[]).filter(x=>x.market===agent.market).length};
+  const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title,internal});
   const instructions=agentPrompt(agent)+(agent.company===TRADING_COMPANY?'\nSomente análise interna dos dados fornecidos. Não emita ordens nem alegue cotações em tempo real. Se faltarem dados, identifique-os.':'');
   const response=!aiKey&&aiProvider==='openai'?await throughN8n(task,instructions,input):aiProvider==='openai'
    ?await openaiDraft({key:aiKey,model:aiModel,instructions,input})
@@ -319,14 +330,14 @@ async function executeWithAI(task){
   const result=await response.json();
   const text=result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n').trim();
   if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
-  task.completedAt=new Date().toISOString();task.status='completed';task.result='Análise interna de '+agent.name+' · sem ação externa\n'+text.slice(0,12000);
+  task.status=task.cycle?'completed':'draft';if(task.cycle)task.completedAt=new Date().toISOString();task.draft=text.slice(0,12000);task.result='Análise interna de '+agent.name+' · sem ação externa\n'+text.slice(0,12000);
   task.aiExecution={provider:aiProvider,model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
   if(task.cycle&&task.strategyId===(store.strategy?.id||null)){
    for(const a of agents.filter(x=>x.company===agent.company&&x!==agent)){
     store.messages.unshift({id:crypto.randomUUID(),fromCompany:agent.company,toCompany:a.company,fromAgentId:agent.id,toAgentId:a.id,text:'Análise interna · '+task.id+' · '+task.result.slice(0,430),at:task.aiExecution.completedAt});
    }
   }
-  log('task_completed','Texto de IA registrado para revisão: '+task.title);
+  log(task.cycle?'task_completed':'task_draft','Texto de IA registrado para revisão: '+task.title);
   return 200;
  }catch(error){
   task.failedAt=new Date().toISOString();task.status='failed';
@@ -610,16 +621,12 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const task=store.tasks.find(t=>t.id===req.params.id);
  if(!task)return res.status(404).json({error:'Tarefa não encontrada'});
  if(task.company===TRADING_COMPANY)return res.status(403).json({error:'Envio externo de atividades de trading bloqueado. Use análises ou o simulador interno.'});
- if(!['pending','failed'].includes(task.status))return res.status(409).json({error:'Tarefa já encaminhada'});
+ if(!['pending','failed','draft'].includes(task.status))return res.status(409).json({error:'Tarefa já encaminhada'});
  if(profileCommand(task))return runProfile(task,res);
  const address=process.env.N8N_WEBHOOK_URL;
  const headerName=process.env.N8N_WEBHOOK_HEADER?.toLowerCase()||'x-r2r-token';
  if(!['x-r2r-token','x-sdr-token'].includes(headerName))return res.status(503).json({error:'Cabeçalho de autenticação do webhook inválido'});
- if(!address){
- if(noSpend(task)||missingSource(task))return res.status(409).json({error:missingSource(task)||'Ordem sem autorização de consumo.'});
- const block=aiBlock();if(block)return res.status(block[0]).json({error:block[1]});
- const status=await executeWithAI(task);return res.status(status).json(status===200?task:{error:task.result});
- }
+ if(!address||!process.env.N8N_WEBHOOK_TOKEN)return res.status(503).json({error:'Envio indisponível. Configure o webhook externo autenticado no n8n. A tarefa foi preservada.'});
  let url;try{url=new URL(address)}catch{return res.status(503).json({error:'Webhook inválido'})}
  if(url.protocol!=='https:'&&url.hostname!=='localhost'&&url.hostname!=='127.0.0.1')return res.status(503).json({error:'Configure URL HTTPS para integração'});
  task.startedAt=new Date().toISOString();delete task.failedAt;task.executor='n8n';task.status='running';log('task_running','Encaminhando ao n8n: '+task.title);
@@ -627,7 +634,7 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),15000);
  let response, outcome;
- try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{[headerName]:process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,...(task.instructions?{instructions:task.instructions}:{}),company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
+ try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(process.env.N8N_WEBHOOK_TOKEN?{[headerName]:process.env.N8N_WEBHOOK_TOKEN}:{})},body:JSON.stringify({id:task.id,title:task.title,...(task.draft?{draft:task.draft}:{}),...(task.instructions?{instructions:task.instructions}:{}),company:task.company,agent:agents.find(a=>a.id===task.agentId)}),signal:controller.signal,redirect:'error'});
  if(response.ok && process.env.N8N_WEBHOOK_TOKEN && response.headers.get('content-type')?.includes('application/json')){
   try{outcome=await response.json();}catch(error){if(controller.signal.aborted)throw error;}
  }
@@ -652,5 +659,10 @@ app.post('/api/tasks/:id/complete',(req,res)=>{
 });
 app.use(express.static(path.join(base,'../dist')));
 app.get('*',(_req,res)=>res.sendFile(path.join(base,'../dist/index.html')));
+function verifyAgentRegistry(){
+ const verified=agents.filter(a=>{try{return agentPrompt(a).includes('['+a.id+'] '+a.name)&&a.company&&a.role}catch{return false}});
+ console.log('R2R fichas operacionais validadas no backend: '+new Set(verified.map(a=>a.id)).size+'/'+agents.length);
+}
+verifyAgentRegistry();
 const port=Number(process.env.PORT)||3000;
 app.listen(port,'0.0.0.0',()=>console.log('R2R Enterprise 3D pronto na porta '+port+'; senha configurada: '+Boolean(process.env.APP_PASSWORD)));
