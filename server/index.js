@@ -205,7 +205,7 @@ app.post('/api/integrations/setup',async(req,res)=>{
  }catch{return res.status(500).json({error:'Falha ao persistir integrações.'});}
  savedConfig=next;
  for(const k of keys)process.env[k]=settings[k];
- if(settings.OPENAI_API_KEY){aiProvider='openai';aiKey=settings.OPENAI_API_KEY;}
+ if(settings.OPENAI_API_KEY){aiProvider='openai';aiKey=settings.OPENAI_API_KEY;delete store.queuePause;save();setImmediate(kickQueue);}
  res.json({ok:true});
 });
 
@@ -214,7 +214,7 @@ function providerKey(name){
  return process.env[name.toUpperCase()+'_API_KEY']?.trim()||(fs.existsSync(secretFile)?fs.readFileSync(secretFile,'utf8').trim():'');
 }
 const openaiKey=providerKey('openai');
-let aiProvider=process.env.AI_PROVIDER?.trim()||(openaiKey?'openai':'anthropic');
+let aiProvider=process.env.AI_PROVIDER?.trim()||(!openaiKey&&providerKey('anthropic')?'anthropic':'openai');
 let aiKey=aiProvider==='openai'?openaiKey:aiProvider==='anthropic'?providerKey('anthropic'):'';
 const aiLimit=Math.min(50,Math.max(0,Number.parseInt(process.env.AI_DAILY_LIMIT??'50',10)||0));
 const routinesAllowed=process.env.R2R_AUTO_ANALYSIS==='true';
@@ -267,6 +267,56 @@ async function executeWithAI(task){
   return [401,403,404,429].includes(error.providerStatus)?error.providerStatus:502;
  }
 }
+
+function localQuery(task){
+ const text=(task.instructions||task.title).trim().replace(/^\[[^\]\n]{1,45}\]\s*/,'').toLowerCase();
+ if(/^(identifique em leitura o bloqueio entre fila e execução das tarefas|verifique disponibilidade de ia e n8n e proponha teste de delegação sem expor credenciais|diagnóstico da fila|status das integrações)(?:[.?!]?\s*(?:informe à presidência evidências, lacunas e próximo passo\.\s*)?(?:só análise interna, sem envios, publicações, gastos ou alterações externas\.)?)?$/.test(text))return 'diagnosis';
+ if(/^(listar agentes|quantos agentes temos|resumo das tarefas|resumo de tarefas|quantas tarefas temos)[?.!]?$/.test(text))return text.includes('agentes')?'agents':'tasks';
+}
+function noSpend(t){return /sem (?:[^.\n]{0,100}\b)?(?:gastos|custos|consumo de créditos)\b/i.test(t.instructions||t.title)}
+function queueReason(t){
+ if(t.status!=='pending')return '';
+ if(localQuery(t))return 'Consulta local na fila';
+
+ if(t.company===TRADING_COMPANY)return 'Apenas análise manual nesta divisão.';
+ if(noSpend(t))return 'A ordem não autoriza consumo de créditos. Requer análise interna.';
+ if(!t.autoDraft)return 'Aguardando execução manual ou integração específica.';
+ return aiBlock()?.[1]||store.queuePause||'Na fila de análise interna';
+}
+function reportLocal(t,kind){
+ const counts={};
+ for(const item of store.tasks)counts[item.status]=(counts[item.status]||0)+1;
+ const now=new Date().toISOString();
+ const hasHook=!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN);
+ let report=kind==='agents'?agents.length+' agentes cadastrados. '+agents.map(a=>a.name).join(', '):
+ 'Fila antes desta consulta: '+(counts.pending||0)+' pendentes, '+(counts.running||0)+' em execução, '+(counts.failed||0)+' falhas, '+(counts.completed||0)+' concluídas.';
+ if(kind==='diagnosis')report+=' IA: '+(aiBlock()?.[1]||'credencial presente, saldo não verificado.')+' n8n: '+(hasHook?'webhook e token presentes, execução não validada.':'webhook ou token ausente.')+' O registro da tarefa não executa serviços externos. Teste: delegar “Resumo das tarefas” e comparar com o painel. Para IA, validar saldo e testar uma instrução curta.';
+ t.result=report;t.status='completed';t.executor='diagnostico_local';t.completedAt=now;
+ const agent=agents.find(a=>a.id===t.agentId),ceo=agents.find(a=>a.company==='Presidência');
+ if(agent&&ceo&&agent.id!==ceo.id&&/informe à presidência/i.test(t.instructions||t.title)){
+  store.messages.unshift({id:crypto.randomUUID(),fromCompany:agent.company,toCompany:ceo.company,fromAgentId:agent.id,toAgentId:ceo.id,text:('Diagnóstico automático · '+report).slice(0,500),at:now});
+ }
+ log('task_completed','Consulta local concluída: '+t.title);
+}
+let draining=false;
+async function drainQueue(){
+ if(draining)return;
+ draining=true;
+ try{
+  for(const t of [...store.tasks].reverse()){
+   if(t.status!=='pending')continue;
+   const kind=localQuery(t);
+   if(kind){reportLocal(t,kind);continue;}
+   if(!t.autoDraft||t.company===TRADING_COMPANY||aiBlock()||store.queuePause||noSpend(t))continue;
+   const code=await executeWithAI(t);
+   if(code!==200){store.queuePause='Fila de IA pausada após falha. Verifique o provedor e tente novamente.';save();}
+  }
+ }finally{draining=false}
+}
+function kickQueue(){drainQueue().catch(()=>console.error('Falha no processamento da fila interna'));}
+setInterval(kickQueue,15000).unref();
+setImmediate(kickQueue);
+
 async function runDaily(){
  const today=day();
  if(!routinesAllowed||!store.aiRoutines?.enabled||store.aiRoutines.lastDate===today||aiBlock())return null;
@@ -292,17 +342,19 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
  if(!['pending','failed'].includes(task.status))return res.status(409).json({error:'Tarefa já iniciada ou concluída.'});
  const blocked=aiBlock();if(blocked)return res.status(blocked[0]).json({error:blocked[1]});
  const status=await executeWithAI(task);
+ if(status===200&&store.queuePause){delete store.queuePause;save();setImmediate(kickQueue);}
  return res.status(status).json(status===200?task:{error:task.result,task});
 });
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
-app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
+app.get('/api/state',(_req,res)=>res.json({...store,tasks:store.tasks.map(t=>({...t,queueReason:queueReason(t)})),agents,integrations:{n8n:!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
  const {company,agentId,title,instructions}=req.body??{};
  const agent=agents.find(a=>a.id===Number(agentId));
  if(!agent||agent.company!==company||typeof title!=='string'||title.trim().length<4||title.length>250)return res.status(400).json({error:'Informe tarefa, empresa e agente válidos.'});
  if(instructions!==undefined&&(typeof instructions!=='string'||instructions.length>8000||!instructions.trim()))return res.status(400).json({error:'A instrução deve ter entre 1 e 8.000 caracteres.'});
  const task={id:crypto.randomUUID(),title:title.trim(),...(instructions===undefined?{}:{instructions:instructions.trim()}),company,agentId:agent.id,status:'pending',createdAt:new Date().toISOString(),result:null};
- store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);if(profileCommand(task))return runProfile(task,res).catch(()=>res.sendStatus(500));res.status(201).json(task);
+ task.autoDraft=req.body.autoDraft===true;
+ store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);if(profileCommand(task))return runProfile(task,res).catch(()=>res.sendStatus(500));if(localQuery(task))reportLocal(task,localQuery(task));else if(task.autoDraft)setImmediate(kickQueue);res.status(201).json({...task,queueReason:queueReason(task)});
 });
 app.post('/api/messages',(req,res)=>{
  const {fromCompany,toCompany,text,fromAgentId,toAgentId}=req.body||{};
