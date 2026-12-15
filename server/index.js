@@ -274,11 +274,27 @@ function localQuery(task){
  if(/^(listar agentes|quantos agentes temos|resumo das tarefas|resumo de tarefas|quantas tarefas temos)[?.!]?$/.test(text))return text.includes('agentes')?'agents':'tasks';
 }
 function noSpend(t){return /sem (?:[^.\n]{0,100}\b)?(?:gastos|custos|consumo de créditos)\b/i.test(t.instructions||t.title)}
+function missingSource(t){
+ const text=t.instructions||t.title;
+ const needs=[
+  [/termos com gasto sem conversão/i,'Relatório de termos do Google Ads com custo e conversões.'],
+  [/custo por lead qualificado/i,'Gasto da conta Meta da R2R e leads qualificados por campanha.'],
+  [/títulos por idade/i,'Carteira de títulos com identificação, saldo e vencimento.'],
+  [/régua para evitar contatos/i,'Regras atuais da régua, histórico de envios e acordos ativos.'],
+  [/baixas e recebimentos|resumo por credor/i,'Baixas, recebimentos e regras de comissão por credor.'],
+  [/captar credores/i,'Histórico de prospecção B2B por segmento e resultado.'],
+  [/ocupação por profissional|conflitos e vagas/i,'Agendas internas com reservas e bloqueios. Vagas públicas não comprovam ocupação.'],
+  [/entrar em contato apresentando/i,'Validar destinatários e autorização de envio antes de abordar contatos.']
+ ];
+ return needs.find(([re])=>re.test(text))?.[1];
+}
+
 function queueReason(t){
  if(t.status!=='pending')return '';
  if(localQuery(t))return 'Consulta local na fila';
 
  if(t.company===TRADING_COMPANY)return 'Apenas análise manual nesta divisão.';
+ if(missingSource(t))return 'Requisito: '+missingSource(t);
  if(noSpend(t))return 'A ordem não autoriza consumo de créditos. Requer análise interna.';
  if(!t.autoDraft)return 'Aguardando execução manual ou integração específica.';
  return aiBlock()?.[1]||store.queuePause||'Na fila de análise interna';
@@ -308,7 +324,7 @@ async function drainQueue(){
    if(t.status!=='pending')continue;
    const kind=localQuery(t);
    if(kind){reportLocal(t,kind);continue;}
-   if(!t.autoDraft||t.company===TRADING_COMPANY||aiBlock()||store.queuePause||noSpend(t))continue;
+   if(!t.autoDraft||t.company===TRADING_COMPANY||aiBlock()||store.queuePause||missingSource(t)||noSpend(t))continue;
    const code=await executeWithAI(t);
    if(code!==200){store.queuePause='Fila de IA pausada após falha. Verifique o provedor e tente novamente.';save();}
   }
@@ -316,6 +332,111 @@ async function drainQueue(){
 }
 function kickQueue(){drainQueue().catch(()=>console.error('Falha no processamento da fila interna'));}
 setInterval(kickQueue,15000).unref();
+// Link reviewed internal reports without accepting arbitrary message text as proof.
+function linkReports(store,agents,receipts,hash){
+ const linked=[];
+ const ceo=agents.find(a=>a.company==='Presidência');
+ if(!ceo)return linked;
+ for(const {reference,digest,subjectHash,words} of receipts){
+  const tasks=store.tasks.filter(t=>t.title.startsWith(reference+' '));
+  if(tasks.length!==1)continue;
+  const task=tasks[0];
+  if(task.status!=='pending'||hash(task.title.split(' ').slice(1,1+words).join(' '))!==subjectHash)continue;
+  const agent=agents.find(a=>a.id===task.agentId&&a.company===task.company);
+  if(!agent)continue;
+  const message=store.messages.find(m=>m.fromCompany===task.company&&m.fromAgentId===agent.id&&
+    m.toAgentId===ceo.id&&m.toCompany===ceo.company&&Date.parse(m.at)<Date.parse("2026-12-15T03:00:00Z")&&Date.parse(m.at)>=Date.parse(task.createdAt)&&
+    typeof m.text==='string'&&m.text.startsWith(reference+' Entrega assistida · ')&&hash(m.text)===digest);
+  if(!message||!message.id||store.tasks.some(t=>t.evidenceMessageId===message.id))continue;
+  task.executor='relatorio_assistido';
+  task.evidenceMessageId=message.id;
+  task.result=message.text;
+  task.completedAt=message.at;
+  task.status='completed';
+  linked.push(reference);
+ }
+ return linked;
+}
+
+const reviewedReports=[
+ {
+  "reference": "[R2R-1412-10]",
+  "words": 5,
+  "subjectHash": "df4b1aedb09c36dead4c9a70be57d6d452bffbcc302a305962cda163f6df5437",
+  "digest": "c30cda5c73727915ae2fad617044a68e396fe47764060baa7b11a2ebe36a0621"
+ },
+ {
+  "reference": "[R2R-1412-12]",
+  "words": 6,
+  "subjectHash": "91daff6c865555c347b5fdfdc94dcbada3399688d3e7620d81d9272bbba811ef",
+  "digest": "66371e6121cef5f60087695d3ca3023c11be8d94603bfedb8015decf35d177d3"
+ },
+ {
+  "reference": "[R2R-1412-21]",
+  "words": 5,
+  "subjectHash": "e01116a5a0b90d3cbac993c5faff3e45541400e64d7845bbd6e7e04fbb0f5466",
+  "digest": "203864aebf7745cc3e46fe081cf743525640eb19e014f2e153eb9c15b26bd166"
+ },
+ {
+  "reference": "[R2R-1412-23]",
+  "words": 5,
+  "subjectHash": "ed8c605dbe1759d5dfb390562e79daa1d4bdd6d859b6e7617a114dd2782f56e4",
+  "digest": "15472e6ec273d823a84d326d3dc1e82f51ece7b45441dfba29c8f499c01e9d93"
+ },
+ {
+  "reference": "[R2R-1412-24]",
+  "words": 5,
+  "subjectHash": "ca895c4b0a2c47c8d47362834cae1820fb72088230fe3df44bf505f6829db737",
+  "digest": "683c4361bbd8e376a87d821b9593761fdd496a4cf9bbdbd35cb01c7e505c8ed3"
+ },
+ {
+  "reference": "[R2R-1412-25]",
+  "words": 4,
+  "subjectHash": "fbe702cf3a2480beec7679a9b8c94b4bda9ebddaa1bae88510ebee9be8a5603a",
+  "digest": "f311145bf2efbeab2a62bb01124c9e18d8e5834b1a8a8c57ae2777f4213b31e0"
+ },
+ {
+  "reference": "[R2R-1412-00]",
+  "words": 6,
+  "subjectHash": "447f2b11f4a0c0e9311fb647de07679739c08813e79933ffced9fae165def1d6",
+  "digest": "0c4736aaaf46e984d3cb9e040d0e6d52379bbda241e29c4f7d087fc0042d9c1a"
+ },
+ {
+  "reference": "[R2R-1412-01]",
+  "words": 4,
+  "subjectHash": "2c95cb0045451cc81e795c3ad0f5bcf0b0010b85f35f89cce294c125072118eb",
+  "digest": "102c973453f3ae1e379028f60d232b4d11b72f9e548ef1bf47ae56a13dca293d"
+ },
+ {
+  "reference": "[R2R-1412-02]",
+  "words": 4,
+  "subjectHash": "e79506f4e2504bc8ac9bb9cd36992b9d5b02fe324e6b354bd5988c5f02ebcdf9",
+  "digest": "3a1eefcc33f63b11f1950439295da522e7e75b5c0052250e5955afa5ffd6f7b3"
+ },
+ {
+  "reference": "[R2R-1412-05]",
+  "words": 3,
+  "subjectHash": "84a4172d4c99fb9318f8c1a7bd5d4e66164974dfc75cda58f1a0cf06136409d0",
+  "digest": "3daa43c9fc6c620fe3e6ae5e0e37cf7385906549433eff31dccf882662ac3813"
+ },
+ {
+  "reference": "[R2R-1412-06]",
+  "words": 4,
+  "subjectHash": "852cd03c0f97c11fcb24c641ac85f312b093e29a87ea585753d3727fa0727830",
+  "digest": "7332d08af1178d1cc7d9314ab7e3066fe967a4b9e4f28d4af9dfc3c2b5618c95"
+ },
+ {
+  "reference": "[R2R-1412-07]",
+  "words": 5,
+  "subjectHash": "034cba092712a200f4e8440966dc170a2f416ad0174a702a371884f0f1a4da87",
+  "digest": "cb3fd8f281b82027702e976d02a42003fe5d3559a98a08fd3622e2f090701467"
+ }
+];
+const linkedReports=linkReports(store,agents,reviewedReports,text=>crypto.createHash('sha256').update(text).digest('hex'));
+if(linkedReports.length){
+ log('reports_linked','Entregas assistidas vinculadas às mensagens da Presidência: '+linkedReports.join(', '));
+ console.log('R2R relatórios internos vinculados:',linkedReports.length);
+}
 setImmediate(kickQueue);
 
 async function runDaily(){
