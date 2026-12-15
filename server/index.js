@@ -41,8 +41,24 @@ const departments=[
 const agents=[...departments.map(([name,company,role],i)=>({id:i+1,name,company,role})),...TRADING_TEAM];
 let store={tasks:[],messages:[],events:[]};
 try{const loaded=JSON.parse(fs.readFileSync(file,'utf8'));if(Array.isArray(loaded.tasks)&&Array.isArray(loaded.events)&&Array.isArray(loaded.messages))store=loaded;}catch{}
-function save(){const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(store,null,2),{mode:0o600});fs.renameSync(temp,file);}
-function log(type,text){store.events.unshift({id:crypto.randomUUID(),type,text,time:new Date().toISOString()});store.events=store.events.slice(0,250);save();}
+// Keep per-task transitions separate from the bounded operational feed.
+function taskSnapshot(t){
+ const at=({pending:t.createdAt,running:t.startedAt,failed:t.failedAt,submitted:t.submittedAt,draft:t.aiExecution?.completedAt,completed:t.completedAt})[t.status]||t.createdAt;
+ return {status:t.status,at,executor:t.executor,result:t.result||undefined,executionId:t.n8nExecutionId||t.aiExecution?.id};
+}
+const lastTaskState=new Map(store.tasks.map(t=>[t.id,taskSnapshot(t)]));
+function trackTransitions(){
+ for(const task of store.tasks){
+  const prior=lastTaskState.get(task.id),next=taskSnapshot(task);
+  if(prior&&(prior.status!==next.status||prior.at!==next.at||prior.result!==next.result)){
+   if(!Array.isArray(task.activityHistory))task.activityHistory=[];
+   task.activityHistory.push(prior);
+  }
+  lastTaskState.set(task.id,next);
+ }
+}
+function save(){trackTransitions();const temp=file+'.tmp';fs.writeFileSync(temp,JSON.stringify(store,null,2),{mode:0o600});fs.renameSync(temp,file);}
+function log(type,text){store.events.unshift({id:crypto.randomUUID(),type,text,time:new Date().toISOString()});if(type==='whatsapp'){store.channelHistory??=[];store.channelHistory.unshift(store.events[0])}store.events=store.events.slice(0,250);save();}
 const sessions=new Map();
 function equal(a,b){return crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(),crypto.createHash('sha256').update(b).digest());}
 app.get('/api/health',(_req,res)=>res.json({ok:true,configured:!!process.env.APP_PASSWORD}));
