@@ -135,6 +135,8 @@ async function enterpriseMcp(req,res){
  if(method==='ping')return reply({});
  const tools=[
   ...Object.entries(profiles).map(([name,{description}])=>({name,description})),
+  {name:'indicadores_setoriais',description:'Volumes internos e pendências por empresa.'},
+  {name:'auditar_rotinas',description:'Último ciclo, IDs e evidências de análise interna.'},
   {name:'listar_agentes',description:'Consulta os agentes cadastrados e suas funções.'},
   {name:'resumo_tarefas',description:'Conta tarefas por estado sem divulgar o conteúdo.'}
  ];
@@ -145,6 +147,10 @@ async function enterpriseMcp(req,res){
  if(Object.hasOwn(profiles,params.name)){
   try{return reply({content:[{type:'text',text:JSON.stringify(await profile(params.name))}]});}
   catch{return reply({isError:true,content:[{type:'text',text:metaReady()?'Falha ao consultar a conta Meta da R2R.':'Meta da R2R sem configuração completa.'}]});}
+ }
+ if(['indicadores_setoriais','auditar_rotinas'].includes(params.name)){
+  const info=params.name==='indicadores_setoriais'?heads.map(h=>indicators(h)):store.tasks.filter(t=>t.cycle).slice(0,6).map(t=>({ciclo:t.cycle,id:t.id,agente:t.agentId,data:t.createdAt,status:t.status,executor:t.executor,ia:t.aiExecution?.id,bloqueio:queueReason(t)}));
+  return reply({content:[{type:'text',text:JSON.stringify(info)}]});
  }
  const data=params.name==='listar_agentes'?agents.map(({id,name,company,role})=>({id,name,company,role})):store.tasks.reduce((counts,{status})=>{counts[status]=(counts[status]||0)+1;return counts},Object.create(null));
  return reply({content:[{type:'text',text:JSON.stringify(data)}]});
@@ -217,7 +223,7 @@ const openaiKey=providerKey('openai');
 let aiProvider=process.env.AI_PROVIDER?.trim()||(!openaiKey&&providerKey('anthropic')?'anthropic':'openai');
 let aiKey=aiProvider==='openai'?openaiKey:aiProvider==='anthropic'?providerKey('anthropic'):'';
 const aiLimit=Math.min(50,Math.max(0,Number.parseInt(process.env.AI_DAILY_LIMIT??'50',10)||0));
-const routinesAllowed=process.env.R2R_AUTO_ANALYSIS==='true';
+const routinesAllowed=process.env.R2R_AUTO_ANALYSIS!=='false';
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const aiUsed=()=>store.aiBudget?.date===day()?store.aiBudget.count:0;
 for(const task of store.tasks){
@@ -258,6 +264,11 @@ async function executeWithAI(task){
   if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
   task.status='completed';task.result=text.slice(0,12000);
   task.aiExecution={provider:aiProvider,model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
+  if(task.cycle&&task.strategyId===(store.strategy?.id||null)){
+   for(const a of agents.filter(x=>x.company===agent.company&&x!==agent)){
+    store.messages.unshift({id:crypto.randomUUID(),fromCompany:agent.company,toCompany:a.company,fromAgentId:agent.id,toAgentId:a.id,text:'Análise interna · '+task.id+' · '+task.result.slice(0,430),at:task.aiExecution.completedAt});
+   }
+  }
   log('task_completed','Texto de IA registrado para revisão: '+task.title);
   return 200;
  }catch(error){
@@ -439,24 +450,61 @@ if(linkedReports.length){
 }
 setImmediate(kickQueue);
 
+const heads=[2,12,19].map(id=>agents.find(a=>a.id===id));
+function indicators(head,now=Date.now()){
+ const rows=store.tasks.filter(t=>t.company===head.company&&!t.cycle);
+ const week=i=>{
+  const list=rows.filter(t=>{const age=now-Date.parse(t.createdAt);return age>=i*604800000&&age<(i+1)*604800000});
+  return {criadas:list.length,concluidas:list.filter(t=>t.status==='completed').length,falhas:list.filter(t=>t.status==='failed').length};
+ };
+ const waiting=rows.filter(t=>t.status==='pending');
+ const late=waiting.filter(t=>now-Date.parse(t.createdAt)>=86400000);
+ return {empresa:head.company,gestor:head.name,ultimos7dias:week(0),seteDiasAnteriores:week(1),pendentes:waiting.length,acima24h:late.length,falhasAbertas:rows.filter(t=>t.status==='failed').length};
+}
+function distribute(order,value){
+ const id=crypto.randomUUID(),at=new Date().toISOString();
+ store.strategy={id,value,at};
+ let count=0;
+ for(const head of heads){
+  for(const a of agents.filter(x=>x.company===head.company)){
+   const from=a===head?agents[0]:head;
+   store.messages.unshift({id:crypto.randomUUID(),fromCompany:from.company,toCompany:a.company,fromAgentId:from.id,toAgentId:a.id,text:value,at,strategyId:id});
+   count++;
+  }
+ }
+ order.status='completed';order.executor='internal';order.result='Diretriz '+id+' registrada em Comunicação. '+count+' entregas internas via três gestores. Aplicação na próxima análise diária. Nenhuma ação externa.';
+ order.completedAt=at;
+ log('strategy_distributed',order.result);
+}
 async function runDaily(){
  const today=day();
- if(!routinesAllowed||!store.aiRoutines?.enabled||store.aiRoutines.lastDate===today||aiBlock())return null;
- store.aiRoutines.lastDate=today;
- const agent=agents[0];
- const task={id:crypto.randomUUID(),title:'Rotina diária '+today+': prepare uma pauta interna de prioridades para revisão da Presidência. Use apenas sugestões gerais e separe decisões que dependem de dados.',company:agent.company,agentId:agent.id,status:'pending',createdAt:new Date().toISOString(),result:null};
- store.tasks.unshift(task);
- await executeWithAI(task);
- return task;
+ if(!routinesAllowed||store.aiRoutines?.enabled===false||store.aiRoutines?.lastDate===today)return null;
+ store.aiRoutines={enabled:true,lastDate:today};
+ const cycle=crypto.randomUUID(),createdAt=new Date().toISOString();
+ let first;
+ for(const head of heads){
+  const stats=indicators(head);
+  const action=stats.falhasAbertas?'Revisar falhas antes de abrir novas demandas':stats.acima24h?'Priorizar pendências com mais de 24 horas':'Verificar requisitos da fila e acompanhar prazos';
+  const record={id:crypto.randomUUID(),cycle,createdAt,company:head.company,agentId:head.id};
+  const report={...record,title:'Indicadores internos '+today+' · '+head.name,status:'completed',executor:'internal',completedAt:createdAt,result:JSON.stringify(stats)+' — '+action+'. Fonte: fila interna, sem rotinas automáticas. Ciclo '+cycle};
+  first??=report;
+  store.tasks.unshift(report);
+  const instruction=action+'. Analise exclusivamente a fila interna por data de criação. Compare volumes e falhas das duas semanas. Indique uma correção, responsável, prazo e indicador de validação. Se faltar evidência declare a lacuna. Não infira vendas nem ações externas. '+JSON.stringify(stats)+' Diretriz vigente: '+(store.strategy?.value||'Reduzir atrasos e falhas.');
+  for(const t of store.tasks)if(t.cycle&&t.agentId===head.id&&t.status==='pending'){t.status='failed';t.result='Análise expirada e substituída pelo ciclo '+cycle;}
+  store.tasks.unshift({...record,strategyId:store.strategy?.id||null,id:crypto.randomUUID(),title:'Análise gerencial '+today+' · '+head.name,instructions:instruction,status:'pending',autoDraft:true,result:null});
+  for(const a of agents.filter(x=>x.company===head.company&&x!==head)){
+   store.messages.unshift({id:crypto.randomUUID(),fromCompany:head.company,toCompany:a.company,fromAgentId:head.id,toAgentId:a.id,text:today+' · '+a.role+' · '+action+'. Registrar evidência e informar bloqueios ao gestor. Ciclo '+cycle,at:createdAt});
+  }
+ }
+ log('daily','Ciclo '+cycle+' · três relatórios internos e três análises gerenciais enfileiradas.');
+ setImmediate(kickQueue);
+ return first;
 }
 app.post('/api/ai/routines/enable',async(_req,res)=>{
- if(!routinesAllowed)return res.status(403).json({error:'Rotinas diárias indisponíveis neste ambiente.'});
- if(profileCommand(task))return runProfile(task,res);
- const blocked=aiBlock();if(blocked)return res.status(blocked[0]).json({error:blocked[1]});
+ if(!routinesAllowed)return res.status(403).json({error:'Rotinas desativadas no servidor.'});
  store.aiRoutines={...store.aiRoutines,enabled:true};
  save();
- const task=await runDaily();
- res.json({enabled:true,task});
+ try{res.json({enabled:true,task:await runDaily()})}catch{res.sendStatus(500)}
 });
 app.post('/api/tasks/:id/ai',async(req,res)=>{
  const task=store.tasks.find(item=>item.id===req.params.id);
@@ -467,6 +515,7 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
  if(status===200&&store.queuePause){delete store.queuePause;save();setImmediate(kickQueue);}
  return res.status(status).json(status===200?task:{error:task.result,task});
 });
+if(routinesAllowed)setImmediate(()=>runDaily().catch(()=>console.error('Falha no ciclo inicial')));
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
 app.get('/api/state',(_req,res)=>res.json({...store,tasks:store.tasks.map(t=>({...t,queueReason:queueReason(t)})),agents,integrations:{n8n:!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
@@ -475,6 +524,13 @@ app.post('/api/tasks',(req,res)=>{
  if(!agent||agent.company!==company||typeof title!=='string'||title.trim().length<4||title.length>250)return res.status(400).json({error:'Informe tarefa, empresa e agente válidos.'});
  if(instructions!==undefined&&(typeof instructions!=='string'||instructions.length>8000||!instructions.trim()))return res.status(400).json({error:'A instrução deve ter entre 1 e 8.000 caracteres.'});
  const task={id:crypto.randomUUID(),title:title.trim(),...(instructions===undefined?{}:{instructions:instructions.trim()}),company,agentId:agent.id,status:'pending',createdAt:new Date().toISOString(),result:null};
+ const command=(instructions||title).trim().match(/^estrat[eé]gia\s*:\s*([\s\S]*)$/i);
+ if(command){
+  const value=command[1].trim();
+  if(agent.id!==1||value.length<4||value.length>500)return res.status(400).json({error:'Selecione Ruan Marcos e informe uma estratégia de 4 a 500 caracteres.'});
+  if(store.strategy?.value===value)return res.status(409).json({error:'Diretriz já vigente.'});
+  store.tasks.unshift(task);distribute(task,value);return res.status(201).json(task);
+ }
  task.autoDraft=req.body.autoDraft===true;
  store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);if(profileCommand(task))return runProfile(task,res).catch(()=>res.sendStatus(500));if(localQuery(task))reportLocal(task,localQuery(task));else if(task.autoDraft)setImmediate(kickQueue);res.status(201).json({...task,queueReason:queueReason(task)});
 });
