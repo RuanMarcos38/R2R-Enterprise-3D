@@ -115,3 +115,7 @@
 
 .archviz-mesh-status{position:absolute;right:12px;bottom:12px;z-index:3;max-width:min(440px,76%);padding:9px 13px;border-radius:7px;background:rgba(14,25,37,.88);border:1px solid #63869a;color:#e4eff2;font:600 11px 'DM Sans',Arial,sans-serif;pointer-events:none}
 .archviz-mesh-status[hidden]{display:none!important}
+
+/* Office visits are based only on recorded, authorized internal messages. */
+.office-visit-status{position:absolute;z-index:7;bottom:14px;left:14px;max-width:min(450px,80%);background:#0d2730e8;border:1px solid #72adac;border-radius:8px;color:#eef9f8;padding:10px 14px;pointer-events:none;font:600 12px 'DM Sans',Arial,sans-serif;box-shadow:0 8px 25px #0003}
+.office-visit-status[hidden]{display:none!important}
