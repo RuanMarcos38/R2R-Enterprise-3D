@@ -82,12 +82,87 @@ app.post('/api/password/reset',(req,res)=>{
  try{fs.unlinkSync(resetFile);}catch{return invalid();}
  return saveNewPassword(newPassword,res);
 });
+// Stateless MCP over HTTP. Read-only tools, no task content or credentials.
+const profiles={
+ instagram_perfil:{description:'Consultar perfil, seguidores e publicações do Instagram da R2R.',fields:'instagram_business_account{id,username,followers_count,media_count}'},
+ facebook_pagina:{description:'Consultar a página do Facebook da R2R e o número de seguidores.',fields:'name,followers_count,fan_count'}
+};
+function metaReady(){
+ return /^\d{5,25}$/.test(process.env.R2R_META_PAGE_ID||'')&&!!process.env.R2R_META_PAGE_TOKEN?.trim()&&/^v\d{1,3}\.\d$/.test(process.env.R2R_META_VERSION||'');
+}
+async function profile(name){
+ if(!metaReady())throw Error('Configure o ID da página, token e versão da API Meta da R2R.');
+ const page=process.env.R2R_META_PAGE_ID;
+ const url=new URL('https://graph.facebook.com/'+process.env.R2R_META_VERSION+'/'+page);
+ url.searchParams.set('fields',profiles[name].fields);
+ const response=await fetch(url,{headers:{Authorization:'Bearer '+process.env.R2R_META_PAGE_TOKEN.trim()},redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Error('Meta HTTP '+response.status);
+ const data=await response.json();
+ if(data.id!==page)throw Error('Página divergente');
+ if(name==='instagram_perfil'){
+  const ig=data.instagram_business_account;
+  if(ig?.username!=='r2rmarketingdigitall'||!Number.isInteger(ig.followers_count))throw Error('Perfil ou métricas indisponíveis');
+  return {instagram:ig.username,seguidores:ig.followers_count,publicacoes:ig.media_count};
+ }
+ if(!data.name||!Number.isInteger(data.followers_count))throw Error('Métricas da página indisponíveis');
+ return {facebook:data.name,seguidores:data.followers_count,curtidas:data.fan_count};
+}
+function profileCommand(task){
+ if(task.company!=='R2R Marketing Digital'||(task.instructions?.trim()&&task.instructions.trim()!==task.title.trim()))return;
+ const match=/^(?:consultar|ver|mostrar) (?:o perfil|a página|os seguidores|seguidores|perfil|métricas) (?:do |no |da )?(instagram|facebook)[.!?]?$/i.exec(task.title.trim());
+ if(match)return match[1].toLowerCase()==='instagram'?'instagram_perfil':'facebook_pagina';
+}
+async function runProfile(task,res){
+ task.status='running';task.executor='meta';log('task_running','Consulta Meta: '+task.title);
+ try{
+  const result=await profile(profileCommand(task));
+  task.result=JSON.stringify(result);task.status='completed';task.completedAt=new Date().toISOString();
+ }catch{
+  task.status='failed';task.result=metaReady()?'Consulta Meta falhou. Verifique o acesso à página e ao Instagram.':'Configure R2R_META_PAGE_ID, R2R_META_PAGE_TOKEN e R2R_META_VERSION.';
+ }
+ log('task_'+task.status,'Consulta Meta: '+task.title);
+ return task.status==='completed'?res.json(task):res.status(502).json({error:task.result,task});
+}
+async function enterpriseMcp(req,res){
+ res.set('Cache-Control','no-store');
+ const {id,method,params={},jsonrpc}=req.body??{};
+ const reply=result=>res.json({jsonrpc:'2.0',id,result});
+ const error=(code,message)=>res.json({jsonrpc:'2.0',id:id??null,error:{code,message}});
+ if(jsonrpc!=='2.0'||typeof method!=='string'||!params||typeof params!=='object'||Array.isArray(params))return error(-32600,'Invalid Request');
+ if(id===undefined)return res.status(202).end();
+ if(typeof id!=='string'&&!Number.isInteger(id))return error(-32600,'Invalid id');
+ if(method==='initialize')return reply({protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'r2r-enterprise',version:'1.0.0'}});
+ if(method==='ping')return reply({});
+ const tools=[
+  ...Object.entries(profiles).map(([name,{description}])=>({name,description})),
+  {name:'listar_agentes',description:'Consulta os agentes cadastrados e suas funções.'},
+  {name:'resumo_tarefas',description:'Conta tarefas por estado sem divulgar o conteúdo.'}
+ ];
+ if(method==='tools/list')return reply({tools:tools.map(t=>({...t,inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:Object.hasOwn(profiles,t.name)}}))});
+ if(method!=='tools/call')return error(-32601,'Method not found');
+ const args=params.arguments===undefined?{}:params.arguments;
+ if(!tools.some(t=>t.name===params.name)||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)return error(-32602,'Invalid params');
+ if(Object.hasOwn(profiles,params.name)){
+  try{return reply({content:[{type:'text',text:JSON.stringify(await profile(params.name))}]});}
+  catch{return reply({isError:true,content:[{type:'text',text:metaReady()?'Falha ao consultar a conta Meta da R2R.':'Meta da R2R sem configuração completa.'}]});}
+ }
+ const data=params.name==='listar_agentes'?agents.map(({id,name,company,role})=>({id,name,company,role})):store.tasks.reduce((counts,{status})=>{counts[status]=(counts[status]||0)+1;return counts},Object.create(null));
+ return reply({content:[{type:'text',text:JSON.stringify(data)}]});
+}
+app.all('/api/mcp',(req,res,next)=>{
+ if(req.get('origin')&&req.get('origin')!=='https://'+req.get('host'))return res.sendStatus(403);
+ if(req.method!=='POST')return res.set('Allow','POST').sendStatus(405);
+ const secret=process.env.R2R_MCP_TOKEN?.trim();
+ if(secret?.length>=32&&equal(req.get('authorization')||'','Bearer '+secret))return enterpriseMcp(req,res);
+ next();
+});
 app.use('/api',(req,res,next)=>{
  const token=(req.get('authorization')||'').replace(/^Bearer /,'');
  const expires=sessions.get(token);
  if(!expires||expires<Date.now()){sessions.delete(token);return res.status(401).json({error:'Sessão inválida ou expirada'});}
  next();
 });
+app.post('/api/mcp',enterpriseMcp);
 app.post('/api/password',(req,res)=>{
  const {currentPassword,newPassword}=req.body||{};
  if(typeof currentPassword!=='string'||!process.env.APP_PASSWORD||!equal(currentPassword,process.env.APP_PASSWORD))return res.status(403).json({error:'Senha atual inválida.'});
@@ -106,7 +181,7 @@ const routinesAllowed=process.env.R2R_AUTO_ANALYSIS==='true';
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const aiUsed=()=>store.aiBudget?.date===day()?store.aiBudget.count:0;
 for(const task of store.tasks){
- if(task.status==='running'&&['openai','anthropic'].includes(task.executor)){
+ if(task.status==='running'&&['openai','anthropic','meta'].includes(task.executor)){
   task.status='failed';
   task.result='A execução anterior foi interrompida. Você pode tentar novamente.';
  }
@@ -164,6 +239,7 @@ async function runDaily(){
 }
 app.post('/api/ai/routines/enable',async(_req,res)=>{
  if(!routinesAllowed)return res.status(403).json({error:'Rotinas diárias indisponíveis neste ambiente.'});
+ if(profileCommand(task))return runProfile(task,res);
  const blocked=aiBlock();if(blocked)return res.status(blocked[0]).json({error:blocked[1]});
  store.aiRoutines={...store.aiRoutines,enabled:true};
  save();
@@ -186,7 +262,7 @@ app.post('/api/tasks',(req,res)=>{
  if(!agent||agent.company!==company||typeof title!=='string'||title.trim().length<4||title.length>250)return res.status(400).json({error:'Informe tarefa, empresa e agente válidos.'});
  if(instructions!==undefined&&(typeof instructions!=='string'||instructions.length>8000||!instructions.trim()))return res.status(400).json({error:'A instrução deve ter entre 1 e 8.000 caracteres.'});
  const task={id:crypto.randomUUID(),title:title.trim(),...(instructions===undefined?{}:{instructions:instructions.trim()}),company,agentId:agent.id,status:'pending',createdAt:new Date().toISOString(),result:null};
- store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);res.status(201).json(task);
+ store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);if(profileCommand(task))return runProfile(task,res).catch(()=>res.sendStatus(500));res.status(201).json(task);
 });
 app.post('/api/messages',(req,res)=>{
  const {fromCompany,toCompany,text,fromAgentId,toAgentId}=req.body||{};
@@ -207,6 +283,7 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  if(!task)return res.status(404).json({error:'Tarefa não encontrada'});
  if(task.company===TRADING_COMPANY)return res.status(403).json({error:'Envio externo de atividades de trading bloqueado. Use análises ou o simulador interno.'});
  if(!['pending','failed'].includes(task.status))return res.status(409).json({error:'Tarefa já encaminhada'});
+ if(profileCommand(task))return runProfile(task,res);
  const address=process.env.N8N_WEBHOOK_URL;
  const headerName=process.env.N8N_WEBHOOK_HEADER?.toLowerCase()||'x-r2r-token';
  if(!['x-r2r-token','x-sdr-token'].includes(headerName))return res.status(503).json({error:'Cabeçalho de autenticação do webhook inválido'});
