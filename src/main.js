@@ -98,7 +98,7 @@ function showPasswordRecovery(){
  dialog.showModal();
 }
 async function load(){try{[state,tradingData]=await Promise.all([api('/state'),api('/trading/overview')]);if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else notify(e.message,true);}}
-const icon={office:'◈',tasks:'▤',messages:'↔',events:'◷'};
+const icon={trading:'↗',office:'◈',tasks:'▤',messages:'↔',events:'◷'};
 function dashboard(){
  root.innerHTML='<div class="shell"><aside class="side"><div class="brand"><div class="brandlogo">R<span>2</span>R</div><div class="brandtext">ENTERPRISE<small>COMMAND CENTER</small></div></div><div class="sidetitle">COMANDO CENTRAL</div><nav id="nav"></nav><div class="sidetitle sectortitle">DIVISÕES</div><div id="companylist"></div><div class="sidebottom"><div class="sidetitle">INTEGRAÇÕES</div><div class="sideentry"><i class="led" id="n8nLed"></i> n8n <span id="n8nTxt"></span></div><div class="sideentry"><i class="led"></i> WhatsApp (não conectado)</div><div class="sideentry">IA <span id="aiStatus"></span></div><button id="signout" class="logout">↪ Sair</button></div></aside><main class="content"><header><div><div class="eyebrow">R2R ENTERPRISE / OPERAÇÕES</div><h1>Centro de Comando <span>3D</span></h1><p class="intro">Acompanhe as três empresas em um único ambiente operacional.</p></div><div class="header-right"><span class="online">● Sistema conectado</span><button class="refresh" id="refresh">↻ Atualizar</button><button class="refresh" id="changePassword" type="button">Alterar senha</button></div></header><div class="kpis" id="kpis"></div><div id="notice" class="notice hidden"></div><div id="officeScene" class="page"><div class="layout"><section class="scenebox"><div class="panelhead"><div><div class="eyebrow">VISUALIZAÇÃO INTERATIVA</div><h2>Prédio de operações</h2></div><select id="officeFloor" aria-label="Pavimento do prédio"><option value="all">Prédio inteiro</option></select></div><div id="viewport"></div><div class="scenefoot"><span>Arraste para girar • scroll para zoom • clique nos funcionários</span><span>Indicadores refletem tarefas registradas</span></div></section><aside class="inspector"><section class="panel" id="selectedAgent"></section><section class="panel" id="recentEvents"></section></aside></div></div><div class="page hidden" id="tasksPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">DELEGAÇÃO CONTROLADA</div><h2>Criar ordem de trabalho</h2><p class="note">As tarefas só são enviadas a sistemas externos depois da sua autorização.</p><form id="taskform"><label>Empresa</label><select id="taskCompany" required></select><label>Funcionário</label><select id="taskAgent" required></select><label>Instrução</label><textarea id="taskTitle" minlength="4" maxlength="8000" required placeholder="Ex.: Elaborar estratégia comercial para novos clientes"></textarea><button class="primary" type="submit">＋ Criar tarefa</button></form></section><section class="panel"><div class="panelhead"><h2>Fila de tarefas</h2><button class="refresh" id="enableAIRoutines" type="button" hidden>Ativar rotinas diárias</button><span class="tag">DADOS REAIS</span></div><div id="tasksList"></div></section></div></div><div class="page hidden" id="messagesPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">COMUNICAÇÃO CONTROLADA</div><h2>Interação entre agentes</h2><p class="note">Dentro do mesmo setor, colegas podem interagir. Entre setores diferentes, todas as mensagens devem passar pela Presidência. Registros internos não enviam WhatsApp ou e-mail.</p><form id="messageform"><label>Setor de origem</label><select id="fromCompany"></select><label>Funcionário de origem</label><select id="fromAgent"></select><label>Setor de destino</label><select id="toCompany"></select><label>Funcionário destinatário</label><select id="toAgent"></select><label>Mensagem</label><textarea id="messageText" minlength="4" maxlength="500" required placeholder="Descreva a solicitação entre as empresas"></textarea><button class="primary">↗ Registrar comunicação</button></form></section><section class="panel"><h2>Mensagens registradas</h2><div id="messagesList"></div></section></div></div><div class="page hidden" id="eventsPage"><section class="panel"><h2>Histórico auditável</h2><div id="eventsList"></div></section></div><footer>◈ Ações externas exigem configuração e autorização. Este painel não simula conclusões de serviços.</footer></main></div>';
  root.insertAdjacentHTML('beforeend',"<dialog id=\"passwordDialog\" class=\"loginbox\" aria-labelledby=\"passwordHeading\" style=\"color:inherit;max-width:calc(100vw - 2rem);margin:auto\"><h2 id=\"passwordHeading\">Alterar senha administrativa</h2><p>A nova senha encerra as sessões abertas.</p><form id=\"passwordForm\"><label for=\"currentPassword\">Senha atual</label><input id=\"currentPassword\" name=\"currentPassword\" type=\"password\" autocomplete=\"current-password\" required><label for=\"newPassword\">Nova senha</label><input id=\"newPassword\" name=\"newPassword\" type=\"password\" autocomplete=\"new-password\" minlength=\"16\" maxlength=\"128\" required><label for=\"confirmPassword\">Confirme a nova senha</label><input id=\"confirmPassword\" name=\"confirmPassword\" type=\"password\" autocomplete=\"new-password\" minlength=\"16\" maxlength=\"128\" required><p id=\"passwordStatus\" role=\"alert\"></p><button class=\"primary\" type=\"submit\">Salvar nova senha</button><button class=\"refresh\" id=\"cancelPassword\" type=\"button\">Cancelar</button></form></dialog>");
@@ -106,6 +106,7 @@ function dashboard(){
  setupPasswordDialog();
  document.getElementById('nav').innerHTML=[['office','Escritório 3D'],['tasks','Tarefas e execução'],['messages','Comunicação'],['trading','Trading B3 / Forex'],['events','Histórico operacional']].map(([k,t])=>'<button class="navitem '+(view===k?'active':'')+'" data-view="'+k+'"><span>'+icon[k]+'</span>'+t+'</button>').join('');
  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+ installAssistant();
  document.getElementById('signout').onclick=()=>{sessionStorage.removeItem('r2r-token');token='';loginScreen()};
  document.getElementById('refresh').onclick=()=>load();
  for(const id of ['taskCompany','fromCompany','toCompany'])document.getElementById(id).innerHTML=(id==='taskCompany'?[...companies,'Presidência',tradingUnit]:[...companies,tradingUnit,'Presidência']).map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
@@ -206,7 +207,7 @@ function update(){
  const pending=tasks.filter(t=>t.status==='pending').length,running=tasks.filter(t=>t.status==='running').length,completed=tasks.filter(t=>t.status==='completed').length;
  document.getElementById('kpis').innerHTML=[['AGENTES CADASTRADOS',agents.length,'34 funções previstas'],['TAREFAS PENDENTES',pending,'Aguardando execução'],['EXECUÇÕES EM ANDAMENTO',running,'Confirmadas pelo backend'],['CONCLUÍDAS',completed,'Com evidência registrada']].map(([label,n,foot])=>'<div class="kpi"><span>'+label+'</span><strong>'+n+'</strong><small>'+foot+'</small></div>').join('');
  document.getElementById('companylist').innerHTML=companies.map((c,i)=>'<div class="company"><i style="background:'+colors[i]+'"></i>'+esc(c)+'</div>').join('')+'<div class="company"><i style="background:#64d8bc"></i>'+esc(tradingUnit)+' <small>(núcleo)</small></div>';
- document.getElementById('aiStatus').textContent=state.integrations?.ai?'ativa':'sem chave';
+ document.getElementById('aiStatus').textContent=state.integrations?.ai?'configurada':'sem chave';
  const routines=document.getElementById('enableAIRoutines');
  routines.hidden=!state.aiRoutines?.allowed||!state.integrations?.ai;
  routines.disabled=!!state.aiRoutines?.enabled;
@@ -660,3 +661,71 @@ function init3d(){
  },dispose(){stopped=true;observer.disconnect();controls.dispose();signalLine.geometry.dispose();signalLine.material.dispose();signal.geometry.dispose();signal.material.dispose();renderer.dispose();finance.remove();overlay.remove();cameraBar.remove();finishInteractionVisit();visitStatus.remove();avatars.forEach(a=>a.bubble.remove());mount.replaceChildren();}};
 }
 if(token){load().then(()=>{if(token)dashboard()}).catch(()=>loginScreen())}else loginScreen();
+
+function installAssistant(){
+ const open=document.createElement('button');
+ open.className='logout';open.textContent='Chat e integrações';
+ const exit=document.getElementById('signout');exit.before(open);
+ const d=document.createElement('dialog');d.className='loginbox';
+ d.style.cssText='margin:auto;color:inherit;width:min(540px,94vw);max-height:88vh;overflow:auto';
+ d.innerHTML='<form method="dialog"><button style="float:right">Fechar</button></form><h2>Chat operacional</h2><p>Consulte o painel ou envie uma instrução para o agente selecionado.</p><div id="commands"></div><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;margin:12px 0" aria-live="polite"></pre><form id="ask"><select aria-label="Agente"></select><input required maxlength="2000" placeholder="Ex. Quantos agentes temos?" aria-label="Comando"><button type="submit">Executar</button></form><details><summary>Configurar credenciais</summary><p>Preencha somente a integração desejada. Os valores ficam no volume privado do servidor. Para n8n, use um fluxo dedicado com autenticação por cabeçalho.</p><form id="setup" autocomplete="off"></form></details>';
+ root.append(d);
+ const output=d.querySelector('pre'),buttons=d.querySelector('#commands'),ask=d.querySelector('#ask'),select=ask.querySelector('select'),input=ask.querySelector('input'),setup=d.querySelector('#setup');
+ const say=t=>{output.textContent=t};
+ let seq=0;
+ async function rpc(method,params){
+  const response=await api('/mcp','POST',{jsonrpc:'2.0',id:++seq,method,params});
+  if(response.error||!response.result)throw Error(response.error?.message||'Resposta MCP inválida');
+  return response.result;
+ }
+ async function command(name){
+  say('Consultando…');
+  try{
+   if(name==='status'){
+    const info=await rpc('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'enterprise-chat',version:'1'}});
+    const list=await rpc('tools/list',{});
+    const connections=(await api('/state')).integrations;
+    return say('MCP autenticado · '+info.serverInfo.name+' · '+list.tools.length+' ferramentas\n'+Object.entries(connections).map(([key,value])=>key+' · '+(value?'configuração presente':'sem configuração')).join('\n'));
+   }
+   const r=await rpc('tools/call',{name,arguments:{}});
+   const raw=r.content[0].text;if(r.isError)return say(raw);
+   const data=JSON.parse(raw);
+   if(name==='listar_agentes')return say(data.length+' agentes\n'+data.map(a=>a.name+' · '+a.company).join('\n'));
+   const names={pending:'Pendentes',completed:'Concluídas',running:'Em execução',submitted:'Encaminhadas',failed:'Falhas'};
+   say(Object.entries(data).map(([k,v])=>(names[k]||k)+' · '+v).join('\n')||'Nenhuma tarefa registrada.');
+  }catch(e){say(e.message)}
+ }
+ for(const [label,key] of Object.entries({Integrações:'status',Agentes:'listar_agentes',Tarefas:'resumo_tarefas',Instagram:'instagram_perfil',Facebook:'facebook_pagina'})){
+  const b=document.createElement('button');b.textContent=label;b.style.margin='3px';b.onclick=()=>command(key);buttons.append(b);
+ }
+ open.onclick=()=>{select.replaceChildren(...state.agents.map(a=>new Option(a.name+' · '+a.company,a.id)));d.showModal();command('status')};
+ ask.onsubmit=async e=>{
+  e.preventDefault();const text=input.value.trim();if(!text)return;
+  const q=text.toLowerCase().replace(/[?!.]+$/,'');
+  if(/^(quantos agentes temos|listar agentes|agentes|equipe)$/.test(q))return command('listar_agentes');
+  if(/^(tarefas|resumo de tarefas|resumo das tarefas|quantas tarefas temos)$/.test(q))return command('resumo_tarefas');
+  if(/^(status|integrações|diagnóstico)$/.test(q))return command('status');
+  if(/^(?:consultar seguidores do |ver a página do |consultar perfil do )?(instagram|facebook)$/.test(q))return command(q.endsWith('instagram')?'instagram_perfil':'facebook_pagina');
+  if(!state.integrations.ai)return say('IA sem credencial no Enterprise. As consultas do painel continuam disponíveis.');
+  const agent=state.agents.find(a=>String(a.id)===select.value);if(!agent)return;
+  const submit=ask.querySelector('button');if(submit.disabled)return;submit.disabled=true;say('Aguardando o agente…');
+  try{
+   const task=await api('/tasks','POST',{agentId:agent.id,company:agent.company,title:text.length<4?'Chat · '+text:text.slice(0,240),instructions:text});
+   const result=task.status==='completed'?task:await api('/tasks/'+task.id+'/ai','POST',{});
+   say(result.result||'Sem resposta registrada.');
+  }catch(e){say(e.message)}finally{submit.disabled=false;await load()}
+ };
+ const labels={OPENAI_API_KEY:'Chave OpenAI',R2R_META_PAGE_ID:'ID da página R2R',R2R_META_PAGE_TOKEN:'Token da página',R2R_META_VERSION:'Versão da API Meta',N8N_WEBHOOK_URL:'Webhook de produção n8n',N8N_WEBHOOK_TOKEN:'Token do webhook',R2R_MCP_TOKEN:'Token dedicado para clientes MCP',password:'Senha atual do painel'};
+ for(const [key,label] of Object.entries(labels)){
+  const field=document.createElement('input');field.name=key;field.type='password';field.autocomplete='off';field.placeholder=label;field.setAttribute('aria-label',label);field.required=key==='password';setup.append(field);
+ }
+ const save=document.createElement('button');save.textContent='Salvar configuração';setup.append(save);
+ setup.onsubmit=async e=>{
+  e.preventDefault();save.disabled=true;
+  try{
+   const {password,...settings}=Object.fromEntries([...new FormData(setup)].filter(([,v])=>v));
+   await api('/integrations/setup','POST',{password,settings});setup.reset();d.querySelector('details').open=false;await load();await command('status');
+  }catch(e){say(e.message);setup.elements.password.value=''}finally{save.disabled=false}
+ };
+ d.onclose=()=>{setup.reset();input.value='';say('')};
+}
