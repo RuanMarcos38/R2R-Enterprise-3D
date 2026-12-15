@@ -169,13 +169,53 @@ app.post('/api/password',(req,res)=>{
  if(!validNewPassword(newPassword))return invalidNewPassword(res);
  return saveNewPassword(newPassword,res);
 });
+
+const configPath=path.join(folder,'.r2r-integrations.json');
+const configNames=['OPENAI_API_KEY','R2R_META_PAGE_ID','R2R_META_PAGE_TOKEN','R2R_META_VERSION','N8N_WEBHOOK_URL','N8N_WEBHOOK_TOKEN','R2R_MCP_TOKEN'];
+let savedConfig={};
+if(fs.existsSync(configPath)){
+ try{savedConfig=JSON.parse(fs.readFileSync(configPath,'utf8'))||{};}catch{console.error('Configuração de integrações ilegível');}
+}
+for(const k of configNames)if(typeof savedConfig[k]==='string'&&!process.env[k])process.env[k]=savedConfig[k];
+const webhookValid=value=>/^https:\/\/n8n-n8n\.ke4n49\.easypanel\.host\/webhook\/[a-zA-Z0-9_-]{6,160}$/.test(value);
+app.post('/api/integrations/setup',async(req,res)=>{
+ res.set('Cache-Control','no-store');
+ const {password,settings}=req.body||{};
+ if(typeof password!=='string'||!process.env.APP_PASSWORD||!equal(password,process.env.APP_PASSWORD))return res.status(403).json({error:'Confirme a senha do painel.'});
+ if(!settings||typeof settings!=='object'||Array.isArray(settings))return res.sendStatus(400);
+ const keys=Object.keys(settings);
+ if(!keys.length||keys.some(k=>!configNames.includes(k)||typeof settings[k]!=='string'||!/^[!-~]{1,4096}$/.test(settings[k])))return res.status(400).json({error:'Confira os campos enviados.'});
+ const invalid=message=>res.status(400).json({error:message});
+ if(keys.some(k=>k.startsWith('N8N_'))&&(!webhookValid(settings.N8N_WEBHOOK_URL)||!(settings.N8N_WEBHOOK_TOKEN?.length>=32)))return invalid('Informe o webhook de produção da R2R e um token de ao menos 32 caracteres.');
+ if(keys.some(k=>k.startsWith('R2R_META_'))&&(!/^\d{5,25}$/.test(settings.R2R_META_PAGE_ID||'')||!/^v\d{1,3}\.\d$/.test(settings.R2R_META_VERSION||'')||!(settings.R2R_META_PAGE_TOKEN?.length>=32)))return invalid('Informe o ID da página, a versão e o token da Meta.');
+ if(settings.R2R_MCP_TOKEN&&settings.R2R_MCP_TOKEN.length<32)return invalid('Use um token MCP de ao menos 32 caracteres.');
+ if(keys.some(k=>process.env[k]&&process.env[k]!==savedConfig[k]))return invalid('Há uma credencial gerenciada pelo ambiente do servidor. Atualize-a na origem.');
+ if(settings.OPENAI_API_KEY){
+  if(process.env.AI_PROVIDER&&process.env.AI_PROVIDER.trim()!=='openai')return invalid('O servidor usa outro provedor de IA.');
+  try{
+   const check=await fetch('https://api.openai.com/v1/models/'+encodeURIComponent(process.env.OPENAI_MODEL||process.env.AI_MODEL||'gpt-4.1-mini'),{headers:{authorization:'Bearer '+settings.OPENAI_API_KEY},signal:AbortSignal.timeout(12000),redirect:'error'});
+   if(!check.ok)return invalid('OpenAI recusou a consulta ao modelo (HTTP '+check.status+').');
+  }catch{return invalid('Não foi possível verificar o modelo na OpenAI.');}
+ }
+ if(!equal(password,process.env.APP_PASSWORD))return res.sendStatus(403);
+ const next={...savedConfig,...settings};
+ try{
+  fs.writeFileSync(configPath+'.tmp',JSON.stringify(next),{mode:0o600});
+  fs.renameSync(configPath+'.tmp',configPath);
+ }catch{return res.status(500).json({error:'Falha ao persistir integrações.'});}
+ savedConfig=next;
+ for(const k of keys)process.env[k]=settings[k];
+ if(settings.OPENAI_API_KEY){aiProvider='openai';aiKey=settings.OPENAI_API_KEY;}
+ res.json({ok:true});
+});
+
 function providerKey(name){
  const secretFile=path.join(folder,'.'+name+'-api-key');
  return process.env[name.toUpperCase()+'_API_KEY']?.trim()||(fs.existsSync(secretFile)?fs.readFileSync(secretFile,'utf8').trim():'');
 }
 const openaiKey=providerKey('openai');
-const aiProvider=process.env.AI_PROVIDER?.trim()||(openaiKey?'openai':'anthropic');
-const aiKey=aiProvider==='openai'?openaiKey:aiProvider==='anthropic'?providerKey('anthropic'):'';
+let aiProvider=process.env.AI_PROVIDER?.trim()||(openaiKey?'openai':'anthropic');
+let aiKey=aiProvider==='openai'?openaiKey:aiProvider==='anthropic'?providerKey('anthropic'):'';
 const aiLimit=Math.min(50,Math.max(0,Number.parseInt(process.env.AI_DAILY_LIMIT??'50',10)||0));
 const routinesAllowed=process.env.R2R_AUTO_ANALYSIS==='true';
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
@@ -255,7 +295,7 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
  return res.status(status).json(status===200?task:{error:task.result,task});
 });
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
-app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!process.env.N8N_WEBHOOK_URL,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
+app.get('/api/state',(_req,res)=>res.json({...store,agents,integrations:{n8n:!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
  const {company,agentId,title,instructions}=req.body??{};
  const agent=agents.find(a=>a.id===Number(agentId));
