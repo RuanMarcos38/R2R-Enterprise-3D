@@ -74,9 +74,13 @@ try{
  assert.equal((await call('/ai/routines/enable','POST',{})).status,403);
  assert.equal((await call('/tasks/'+id+'/dispatch','POST',{})).status,503);
  let pending=await call('/state');assert.equal(pending.data.tasks.find(task=>task.id===id).status,'pending','Não pode declarar execução sem webhook');
- assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'R&R Bronzeamento',text:'Preparar a campanha de dezembro'})).status,201);
- assert.equal((await call('/messages','POST',{fromCompany:'R&R Bronzeamento',toCompany:'R&R Bronzeamento',text:'Autocomunicação inválida'})).status,400);
- const stored=await call('/state');assert.equal(stored.data.tasks.length,2);assert.equal(stored.data.tasks.find(task=>task.id===detailed.data.id).instructions,instruction);assert.equal(stored.data.messages.length,1);assert(stored.data.events.length>=2);
+ assert.equal(initial.data.agents[0].name,'Ruan Marcos');
+ assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'R&R Bronzeamento',fromAgentId:2,toAgentId:19,text:'Acesso não permitido'})).status,403);
+ assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'Presidência',fromAgentId:2,toAgentId:1,text:'Preparar a campanha de dezembro'})).status,201);
+ assert.equal((await call('/messages','POST',{fromCompany:'R2R Marketing Digital',toCompany:'R2R Marketing Digital',fromAgentId:2,toAgentId:3,text:'Reunião de equipe'})).status,201);
+ assert.equal((await call('/messages','POST',{fromCompany:'R&R Bronzeamento',toCompany:'R&R Bronzeamento',fromAgentId:19,toAgentId:19,text:'Autocomunicação inválida'})).status,400);
+ assert.equal((await call('/messages','POST',{fromCompany:'Presidência',toCompany:'R&R Bronzeamento',fromAgentId:1,toAgentId:19,text:'Retorno autorizado do CEO'})).status,201);
+ const stored=await call('/state');assert.equal(stored.data.tasks.length,2);assert.equal(stored.data.tasks.find(task=>task.id===detailed.data.id).instructions,instruction);assert.equal(stored.data.messages.length,3);assert(stored.data.events.length>=2);
  assert(fs.existsSync(path.join(folder,'data.json')),'Persistência ausente');
 
  const desk=await call('/trading/overview');
@@ -111,7 +115,8 @@ try{
  const deskTask=await call('/tasks','POST',{title:'Revisar indicadores B3 em modo rascunho',company:'Mesa de Trading B3 & Forex',agentId:25});
  assert.equal(deskTask.status,201);
  assert.equal((await call('/tasks/'+deskTask.data.id+'/dispatch','POST',{})).status,403,'Tarefas de trading não devem chegar ao n8n');
- assert.equal((await call('/messages','POST',{fromCompany:'Mesa de Trading B3 & Forex',toCompany:'R2R Marketing Digital',text:'Solicito diagnóstico de dashboard de indicadores.'})).status,201);
+ assert.equal((await call('/messages','POST',{fromCompany:'Mesa de Trading B3 & Forex',toCompany:'R2R Marketing Digital',fromAgentId:25,toAgentId:2,text:'Solicito diagnóstico de dashboard de indicadores.'})).status,403);
+ assert.equal((await call('/messages','POST',{fromCompany:'Mesa de Trading B3 & Forex',toCompany:'Presidência',fromAgentId:25,toAgentId:1,text:'Solicito diagnóstico de dashboard de indicadores.'})).status,201);
  const deskFinal=await call('/trading/overview');
  assert.equal(deskFinal.data.paperOrders.length,2);
  assert.equal(deskFinal.data.metrics.length,2);

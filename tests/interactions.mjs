@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {permittedInteraction,visitPath,sampleVisit} from '../src/office/interactions.js';
+const people=[{id:1,company:'Presidência'},{id:2,company:'R2R Marketing Digital'},{id:3,company:'R2R Marketing Digital'},{id:12,company:'R&R Estratégia & Performance'}];
+assert.equal(permittedInteraction(people[1],people[2]),true,'colegas do mesmo setor');
+assert.equal(permittedInteraction(people[1],people[0]),true,'funcionários podem visitar o CEO');
+assert.equal(permittedInteraction(people[0],people[3]),true,'CEO pode visitar setores');
+assert.equal(permittedInteraction(people[1],people[3]),false,'comunicação cruzada só pela Presidência');
+assert.equal(permittedInteraction(people[1],people[1]),false,'não visita a si mesmo');
+const from=new THREE.Vector3(-4,4,0),to=new THREE.Vector3(2,17,1);
+const path=visitPath(THREE,from,to);
+assert(path.total>0);
+assert(sampleVisit(THREE,path,0).distanceTo(from)<.0001);
+assert(sampleVisit(THREE,path,1).distanceTo(from)<.0001,'retorno ao setor original');
+assert(sampleVisit(THREE,path,.5).distanceTo(to)<.001,'visita ao destinatário');
+assert(sampleVisit(THREE,path,.2).y>=from.y,'trajeto em direção ao andar do destino');
+console.log('Interações: colegas, CEO, rotas e retorno OK');
