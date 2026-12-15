@@ -97,14 +97,14 @@ function showPasswordRecovery(){
  };
  dialog.showModal();
 }
-async function load(){try{[state,tradingData]=await Promise.all([api('/state'),api('/trading/overview')]);if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else notify(e.message,true);}}
-const icon={trading:'↗',office:'◈',tasks:'▤',messages:'↔',events:'◷'};
+async function load(){try{[state,tradingData]=await Promise.all([api('/state'),api('/trading/overview')]);if(document.getElementById('officeScene'))update();}catch(e){if(e.message.includes('Sessão')){token='';sessionStorage.removeItem('r2r-token');loginScreen()}else{const sync=document.getElementById('ac-sync');if(sync)sync.textContent='Sem atualização · última consulta '+activityTime(state.serverTime);notify(e.message,true);}}}
+const icon={activity:'▥',trading:'↗',office:'◈',tasks:'▤',messages:'↔',events:'◷'};
 function dashboard(){
  root.innerHTML='<div class="shell"><aside class="side"><div class="brand"><div class="brandlogo">R<span>2</span>R</div><div class="brandtext">ENTERPRISE<small>COMMAND CENTER</small></div></div><div class="sidetitle">COMANDO CENTRAL</div><nav id="nav"></nav><div class="sidetitle sectortitle">DIVISÕES</div><div id="companylist"></div><div class="sidebottom"><div class="sidetitle">INTEGRAÇÕES</div><div class="sideentry"><i class="led" id="n8nLed"></i> n8n <span id="n8nTxt"></span></div><div class="sideentry"><i class="led" id="waLed"></i> WhatsApp <span id="waCount"></span></div><div class="sideentry">Envio n8n <span id="dispatchStatus"></span></div><div class="sideentry">IA <span id="aiStatus"></span></div><button id="signout" class="logout">↪ Sair</button></div></aside><main class="content"><header><div><div class="eyebrow">R2R ENTERPRISE / OPERAÇÕES</div><h1>Centro de Comando <span>3D</span></h1><p class="intro">Acompanhe as três empresas em um único ambiente operacional.</p></div><div class="header-right"><span class="online">● Sistema conectado</span><button class="refresh" id="refresh">↻ Atualizar</button><button class="refresh" id="changePassword" type="button">Alterar senha</button></div></header><div class="kpis" id="kpis"></div><div id="notice" class="notice hidden"></div><div id="officeScene" class="page"><div class="layout"><section class="scenebox"><div class="panelhead"><div><div class="eyebrow">VISUALIZAÇÃO INTERATIVA</div><h2>Prédio de operações</h2></div><select id="officeFloor" aria-label="Pavimento do prédio"><option value="all">Prédio inteiro</option></select></div><div id="viewport"></div><div class="scenefoot"><span>Arraste para girar • scroll para zoom • clique nos funcionários</span><span>Indicadores refletem tarefas registradas</span></div></section><aside class="inspector"><section class="panel" id="selectedAgent"></section><section class="panel" id="recentEvents"></section></aside></div></div><div class="page hidden" id="tasksPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">DELEGAÇÃO CONTROLADA</div><h2>Criar ordem de trabalho</h2><p class="note">As tarefas só são enviadas a sistemas externos depois da sua autorização.</p><form id="taskform"><label>Empresa</label><select id="taskCompany" required></select><label>Funcionário</label><select id="taskAgent" required></select><label for="taskTitle">Instrução</label><textarea id="taskTitle" minlength="4" maxlength="8000" required placeholder="Ex.: Elaborar estratégia comercial para novos clientes"></textarea><small>Consultas locais são gratuitas. Outras análises usam créditos de IA quando disponíveis. Sem envio externo.</small><button class="primary" type="submit">Criar e executar análise interna</button></form></section><section class="panel"><div class="panelhead"><h2>Fila de tarefas</h2><button class="refresh" id="enableAIRoutines" type="button" hidden>Ativar rotinas diárias</button><span class="tag">DADOS REAIS</span></div><div id="tasksList"></div></section></div></div><div class="page hidden" id="messagesPage"><div class="tasksgrid"><section class="panel"><div class="eyebrow">COMUNICAÇÃO CONTROLADA</div><h2>Interação entre agentes</h2><p class="note">Dentro do mesmo setor, colegas podem interagir. Entre setores diferentes, todas as mensagens devem passar pela Presidência. Registros internos não enviam WhatsApp ou e-mail.</p><form id="messageform"><label>Setor de origem</label><select id="fromCompany"></select><label>Funcionário de origem</label><select id="fromAgent"></select><label>Setor de destino</label><select id="toCompany"></select><label>Funcionário destinatário</label><select id="toAgent"></select><label>Mensagem</label><textarea id="messageText" minlength="4" maxlength="500" required placeholder="Descreva a solicitação entre as empresas"></textarea><button class="primary">↗ Registrar comunicação</button></form></section><section class="panel"><h2>Mensagens registradas</h2><div id="messagesList"></div></section></div></div><div class="page hidden" id="eventsPage"><section class="panel"><h2>Histórico auditável</h2><div id="eventsList"></div></section></div><footer>◈ Ações externas exigem configuração e autorização. Este painel não simula conclusões de serviços.</footer></main></div>';
  root.insertAdjacentHTML('beforeend',"<dialog id=\"passwordDialog\" class=\"loginbox\" aria-labelledby=\"passwordHeading\" style=\"color:inherit;max-width:calc(100vw - 2rem);margin:auto\"><h2 id=\"passwordHeading\">Alterar senha administrativa</h2><p>A nova senha encerra as sessões abertas.</p><form id=\"passwordForm\"><label for=\"currentPassword\">Senha atual</label><input id=\"currentPassword\" name=\"currentPassword\" type=\"password\" autocomplete=\"current-password\" required><label for=\"newPassword\">Nova senha</label><input id=\"newPassword\" name=\"newPassword\" type=\"password\" autocomplete=\"new-password\" minlength=\"16\" maxlength=\"128\" required><label for=\"confirmPassword\">Confirme a nova senha</label><input id=\"confirmPassword\" name=\"confirmPassword\" type=\"password\" autocomplete=\"new-password\" minlength=\"16\" maxlength=\"128\" required><p id=\"passwordStatus\" role=\"alert\"></p><button class=\"primary\" type=\"submit\">Salvar nova senha</button><button class=\"refresh\" id=\"cancelPassword\" type=\"button\">Cancelar</button></form></dialog>");
  document.getElementById('eventsPage').insertAdjacentHTML('afterend',tradingPage());
  setupPasswordDialog();
- document.getElementById('nav').innerHTML=[['office','Escritório 3D'],['tasks','Tarefas e execução'],['messages','Comunicação'],['trading','Trading B3 / Forex'],['events','Histórico operacional']].map(([k,t])=>'<button class="navitem '+(view===k?'active':'')+'" data-view="'+k+'"><span>'+icon[k]+'</span>'+t+'</button>').join('');
+ document.getElementById('nav').innerHTML=[['office','Escritório 3D'],['activity','Acompanhamento'],['tasks','Tarefas e execução'],['messages','Comunicação'],['trading','Trading B3 / Forex'],['events','Histórico operacional']].map(([k,t])=>'<button class="navitem '+(view===k?'active':'')+'" data-view="'+k+'" title="'+t+'" aria-label="'+t+'"><span>'+icon[k]+'</span>'+t+'</button>').join('');
  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
  installAssistant();
  document.getElementById('signout').onclick=()=>{sessionStorage.removeItem('r2r-token');token='';loginScreen()};
@@ -120,7 +120,7 @@ function dashboard(){
  document.getElementById('tasksList').onclick=taskAction;
  document.getElementById('enableAIRoutines').onclick=enableAIRoutines;
  bindTrading({api,notify,load,getTrading:()=>tradingData,esc});
- populateAgents();init3d();update();setView(view);
+ mountActivity();populateAgents();init3d();update();setView(view);
  if(poll)clearInterval(poll);poll=setInterval(load,5000);
 }
 function setupPasswordDialog(){
@@ -149,7 +149,7 @@ function setupPasswordDialog(){
  };
 }
 function populateAgents(){const company=document.getElementById('taskCompany').value;const all=state.agents.filter(a=>a.company===company);document.getElementById('taskAgent').innerHTML=all.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join('');}
-function setView(next){view=next;for(const [key,id] of [['office','officeScene'],['tasks','tasksPage'],['messages','messagesPage'],['trading','tradingPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
+function setView(next){view=next;document.querySelector('.content').classList.toggle('monitoring',next==='activity');if(next==='activity')document.getElementById('activityPage').refreshActivity();for(const [key,id] of [['office','officeScene'],['activity','activityPage'],['tasks','tasksPage'],['messages','messagesPage'],['trading','tradingPage'],['events','eventsPage']])document.getElementById(id).classList.toggle('hidden',key!==next);document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===next));if(engine)engine.resize();}
 async function submitTask(e){e.preventDefault();try{const instructions=document.getElementById('taskTitle').value.trim();const created=await api('/tasks','POST',{autoDraft:true,company:document.getElementById('taskCompany').value,agentId:Number(document.getElementById('taskAgent').value),title:instructions.slice(0,247)+(instructions.length>250?'…':instructions.slice(247)),instructions});document.getElementById('taskTitle').value='';notify(created.status==='completed'?'Consulta concluída':created.queueReason||'Tarefa registrada');await load();}catch(e){notify(e.message,true)}}
 function syncMessageAgents(){
  const from=document.getElementById('fromCompany'),to=document.getElementById('toCompany');
@@ -223,6 +223,7 @@ function update(){
  document.getElementById('eventsList').innerHTML=events.length?events.map(ev=>'<div class="log"><i></i><div><p>'+esc(ev.text)+'</p><small>'+new Date(ev.time).toLocaleString('pt-BR')+'</small></div></div>').join(''):'<p class="note">Nenhum evento registrado.</p>';
  document.getElementById('tasksList').innerHTML=tasks.length?tasks.map(t=>'<div class="taskrow"><div><b>'+esc(t.title)+'</b><p>'+esc(t.company)+' · '+esc(agents.find(a=>a.id===t.agentId)?.name||'Agente')+'</p><small>'+new Date(t.createdAt).toLocaleString('pt-BR')+'</small>'+(t.queueReason?'<p class="result">'+esc(t.queueReason)+'</p>':'')+(t.result?'<p class="result">'+esc(t.result)+'</p>':'')+'</div><div class="taskactions"><span class="taskstatus '+esc(t.status)+'">'+(t.status==='pending'&&t.queueReason&&!t.queueReason.startsWith('Na fila')&&!t.queueReason.startsWith('Consulta local')?'Aguardando requisito':statusText(t.status))+'</span>'+(['pending','failed'].includes(t.status)?'<button data-task="'+esc(t.id)+'" data-action="ai">Gerar análise</button><button data-task="'+esc(t.id)+'" data-action="dispatch">Enviar ao n8n</button>':t.status==='draft'&&t.company!=='Mesa de Trading B3 & Forex'?'<button data-task="'+esc(t.id)+'" data-action="dispatch">Enviar ao n8n</button>':t.status==='submitted'?'<button data-task="'+t.id+'" data-action="complete">Registrar conclusão</button>':'')+'</div></div>').join(''):'<p class="note">A fila está vazia.</p>';
  document.getElementById('messagesList').innerHTML=messages.length?messages.map(m=>'<div class="message"><div><b>'+esc(agents.find(a=>a.id===m.fromAgentId)?.name||m.fromCompany)+'</b><span> → </span><b>'+esc(agents.find(a=>a.id===m.toAgentId)?.name||m.toCompany)+'</b></div><p>'+esc(m.text)+'</p><small>'+new Date(m.at).toLocaleString('pt-BR')+'</small></div>').join(''):'<p class="note">Ainda não há mensagens entre agentes.</p>';
+ if(view==='activity')document.getElementById('activityPage')?.refreshActivity();
  renderTrading(tradingData,esc);
  if(engine)engine.sync(tasks,messages);
 }
@@ -778,4 +779,129 @@ function installAssistant(){
   }catch(e){say(e.message);setup.elements.password.value=''}finally{save.disabled=false}
  };
  d.onclose=()=>{setup.reset();input.value='';say('')};
+}
+
+// Acompanhamento — read-only projection of existing operational records.
+const activityLabels={running:'Em execução',pending:'Pendente',draft:'Para revisão',submitted:'Encaminhada',failed:'Falha',completed:'Concluída',message:'Comunicado',open:'Em atendimento',won:'Ganho',lost:'Perdido',closed:'Encerrado',simulation:'Simulação',event:'Registro'};
+const activityZone='America/Sao_Paulo';
+const activityStamp=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'medium',timeZone:activityZone});
+const activityDay=new Intl.DateTimeFormat('sv-SE',{timeZone:activityZone});
+const activityTime=v=>v&&Number.isFinite(Date.parse(v))?activityStamp.format(new Date(v)):'Horário indisponível';
+const activityNorm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function activityRows(data){
+ const agents=new Map(data.agents.map(a=>[String(a.id),a])),rows=[];
+ function add(type,id,company,agentId,at,status,title,detail,extra={}){
+  const agent=agents.get(String(agentId));
+  rows.push({type,id:String(id),company:company||agent?.company||'Sistema',agentId:String(agentId??''),agent:agent?.name||'Sistema',at,status,title,detail,...extra});
+ }
+ for(const t of data.tasks){
+  const at=({running:t.startedAt,submitted:t.submittedAt,completed:t.completedAt,failed:t.failedAt,draft:t.aiExecution?.completedAt})[t.status]||t.createdAt;
+  const source=t.executor==='n8n'?'n8n':t.aiExecution?'Análise de IA':({diagnostico_local:'Consulta local',openai:'OpenAI',internal:'Execução interna',meta:'Meta',anthropic:'Anthropic'})[t.executor]||t.executor||'Fila interna';
+  add('Tarefa',t.id,t.company,t.agentId,at,t.status,t.title,t.queueReason||t.result||'Sem resultado registrado.',{source,task:t});
+ }
+ for(const m of data.messages){
+  const to=agents.get(String(m.toAgentId))?.name||m.toCompany;
+  add('Comunicação',m.id,m.fromCompany,m.fromAgentId,m.at,'message','Mensagem para '+to,m.text,{source:'Destino · '+m.toCompany});
+ }
+ for(const o of data.operations||[])for(const c of o.cases||[])add('CRM',c.id,o.company,c.agentId,c.completedAt||c.startedAt,c.stage,'Atendimento '+c.id,'Abertura em '+activityTime(c.startedAt),{source:'CRM interno'});
+ for(const o of data.trading?.paperOrders||[])add('Trading',o.id,tradingUnit,o.agentId,o.createdAt,'simulation','Simulação · '+o.symbol,(o.side==='buy'?'Compra':o.side==='sell'?'Venda':o.side)+' · Quantidade '+o.quantity+' · Preço '+o.fillPrice,{source:'Simulador sem ordem real'});
+ for(const e of new Map([...(data.channelHistory||[]),...data.events].map(e=>[e.id,e])).values()){
+  const company=companies.find(c=>e.text?.startsWith(c+' ·')||e.text?.endsWith('para '+c));
+  add(e.type==='whatsapp'?'WhatsApp':'Evento',e.id,company,null,e.time,'event',e.text,e.type,{source:'Histórico operacional'});
+ }
+ return rows.sort((a,b)=>(Date.parse(b.at)||0)-(Date.parse(a.at)||0));
+}
+function mountActivity(){
+ const el=document.createElement('section');
+ el.id='activityPage';el.className='hidden';
+ document.getElementById('eventsPage').after(el);
+ el.innerHTML=`<style>
+ .content.monitoring>.kpis,.content.monitoring>header .intro,.content.monitoring>header h1,.content.monitoring>header .eyebrow,.content.monitoring .header-right .online{display:none}
+ .content.monitoring>header:before{content:'Acompanhamento';font-weight:700;font-size:clamp(20px,2vw,27px)}
+ #activityPage{--surface:#111f2e;--fg:#edf5fc;--hint:#abc0d4;--line:#304259;--accent:#64d8ca;--soft:#183139;--warn:#ffbd71;--bad:#ff958f;--blue:#88c6ff;color:var(--fg);font:14px/1.5 'DM Sans',Arial,sans-serif;padding-bottom:24px;min-width:0}
+ [data-theme=light] #activityPage{--surface:#fff;--fg:#152b43;--hint:#4f637a;--line:#d1dfeb;--accent:#086a60;--soft:#e7f7f4;--warn:#91500a;--bad:#ae3036;--blue:#155ca1}
+ #activityPage :is(button,input,select,dialog){font:inherit;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-width:0;max-width:100%}
+ #activityPage button{cursor:pointer;text-align:left}#activityPage button:hover,#activityPage [aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
+ #activityPage button:disabled{opacity:.48;cursor:default}
+ #activityPage .ac-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0}
+ #activityPage .ac-muted,#activityPage small{color:var(--hint);font-size:13px;display:block}
+ #activityPage .ac-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:9px;margin:16px 0}
+ #activityPage .ac-stats b{font-size:23px;display:block;line-height:1.35}
+ #activityPage .ac-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:14px}
+ #activityPage .ac-search{grid-template-columns:minmax(210px,2fr) repeat(2,minmax(140px,1fr))}@media(max-width:880px){#activityPage .ac-search{grid-template-columns:1fr 1fr}#activityPage .ac-search label:first-child{grid-column:1/-1}}
+ #activityPage label{display:grid;gap:4px;color:var(--hint);font-size:13px;min-width:0}
+ #activityPage label>*{width:100%;height:41px}
+ #activityPage .ac-list{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+ #activityPage .ac-row{width:100%;border:0;border-radius:0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:134px minmax(145px,1fr) minmax(170px,2fr) 124px 14px;align-items:center;gap:14px;padding:15px}
+ #activityPage .ac-head{font-size:12px;color:var(--hint)}
+ #activityPage .ac-row>*{min-width:0;overflow-wrap:anywhere}
+ #activityPage .ac-row:last-child{border:0}
+ #activityPage .ac-title,#activityPage .ac-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ #activityPage .ac-preview{margin-top:4px}
+ #activityPage .ac-state{font-size:13px;font-weight:600;color:var(--blue)}
+ #activityPage [data-s=failed],#activityPage [data-s=lost]{color:var(--bad)}
+ #activityPage [data-s=pending],#activityPage [data-s=draft]{color:var(--warn)}
+ #activityPage [data-s=completed],#activityPage [data-s=won],#activityPage [data-s=running]{color:var(--accent)}
+ #activityPage dialog{width:min(680px,92vw);margin:auto;max-height:86vh;overflow:auto;padding:22px;overflow-wrap:anywhere}
+ #activityPage dialog::backdrop{background:#051321af}
+ #activityPage .ac-detail{white-space:pre-wrap;line-height:1.65;border-top:1px solid var(--line);padding:13px 0}
+ #activityPage .ac-empty{padding:28px;text-align:center}
+ @media(max-width:1120px){#activityPage .ac-row{grid-template-columns:1fr auto;gap:7px 14px}#activityPage .ac-row>:nth-child(3){grid-row:3;grid-column:1/-1}#activityPage .ac-row>:nth-child(2){grid-row:2;grid-column:1/-1}#activityPage .ac-row>:last-child{display:none}#activityPage .ac-head{display:none}}
+ </style>
+ <div class="ac-bar"><span id="ac-sync" class="ac-muted" role="status"></span><button id="ac-reset">Limpar filtros</button></div>
+ <div class="ac-fields"><label>Empresa<select id="ac-company"></select></label><label>Agente<select id="ac-agent"></select></label><label>Tipo<select id="ac-type"><option value="">Todos os tipos</option></select></label><label>Situação<select id="ac-state"><option value="">Todas as situações</option></select></label></div>
+ <div class="ac-fields ac-search"><label>Buscar no histórico<input id="ac-q" type="search" placeholder="Tarefa, agente, resultado ou identificador"></label><label>De<input id="ac-from" type="date"></label><label>Até<input id="ac-to" type="date"></label></div>
+ <div class="ac-stats" id="ac-stats"></div>
+ <div class="ac-bar"><strong id="ac-count"></strong><span class="ac-muted">Horário de Brasília · Selecione um registro para ver detalhes</span></div>
+ <div class="ac-list"><div class="ac-row ac-head"><b>Última atividade</b><b>Agente e empresa</b><b>Atividade e resultado</b><b>Situação</b><span></span></div><div id="ac-rows"></div></div>
+ <div class="ac-bar"><button id="ac-prev">Anterior</button><span id="ac-page"></span><button id="ac-next">Próxima</button></div>
+ <small>Comunicações agrupadas pela empresa de origem. Eventos gerais sem empresa identificada aparecem em Sistema. O histórico operacional mantém os últimos 250 eventos.</small>
+ <dialog aria-label="Detalhes da atividade"><div class="ac-bar"><strong>Detalhes da atividade</strong><button id="ac-close">Fechar</button></div><div id="ac-body"></div></dialog>`;
+ const get=k=>el.querySelector('#ac-'+k),val=k=>get(k).value,dialog=el.querySelector('dialog');
+ let page=0,visible=[],last='',active=null;
+ const limit=15;
+ function options(key,values,all){const old=val(key);get(key).replaceChildren(new Option(all,''),...values.map(([k,v])=>new Option(v,k)));if(values.some(([k])=>String(k)===old))get(key).value=old}
+ options('company',[...new Set([...state.agents.map(a=>a.company),'Sistema'])].map(c=>[c,c]),'Todas as empresas');
+ function agents(){options('agent',state.agents.filter(a=>!val('company')||a.company===val('company')).map(a=>[a.id,a.name]),'Todos os agentes')}
+ agents();
+ options('type',['Tarefa','Comunicação','CRM','WhatsApp','Trading','Evento'].map(t=>[t,t]),'Todos os tipos');
+ options('state',Object.entries(activityLabels),'Todas as situações');
+ const block=(label,v)=>v?'<div class="ac-detail"><small>'+esc(label)+'</small>'+esc(v)+'</div>':'';
+ function details(r){
+  const t=r.task||{},h=t.activityHistory||[];
+  const html=block(r.type+' · '+(activityLabels[r.status]||r.status),r.title)+block('Responsável',r.agent+' · '+r.company)+block('Origem',r.source)+block('Solicitação',t.instructions!==r.title?t.instructions:'')+block(r.status==='failed'?'Falha registrada':r.status==='pending'?'Motivo da espera':'Resultado ou registro',r.detail)+block('Criada em',t.createdAt&&activityTime(t.createdAt))+block('Última atividade',activityTime(r.at))+block('Identificador',r.id)+block('Execução da IA',t.aiExecution?.id)+block('Execução n8n',t.n8nExecutionId)+block('Ciclo',t.cycle)+block('Análise anterior',t.draft&&!String(r.detail).includes(t.draft)?t.draft:'')+(h.length?'<strong>Etapas anteriores</strong>'+h.slice().reverse().map(a=>block(activityTime(a.at)+' · '+(activityLabels[a.status]||a.status),[a.executor,a.result,a.executionId].filter(Boolean).join(' · ')||'Etapa registrada')).join(''):'');
+  if(get('body').innerHTML!==html)get('body').innerHTML=html;
+ }
+ function render(){
+  const rows=activityRows(state),q=activityNorm(val('q').trim()),from=val('from'),to=val('to'),status=val('state');
+  const selectedCompany=val('company'),selectedAgent=val('agent'),selectedType=val('type');
+  const base=rows.filter(r=>{
+   if(selectedCompany&&r.company!==selectedCompany||selectedAgent&&r.agentId!==selectedAgent||selectedType&&r.type!==selectedType)return false;
+   if(from||to){if(!Number.isFinite(Date.parse(r.at)))return false;const d=activityDay.format(new Date(r.at));if(from&&d<from||to&&d>to)return false}
+   return !q||activityNorm([r.id,r.agent,r.company,r.title,r.detail,r.task?.instructions,r.task?.n8nExecutionId,r.task?.aiExecution?.id,...(r.task?.activityHistory||[]).map(a=>a.result)].join(' ')).includes(q)
+  });
+  const filtered=status?base.filter(r=>r.status===status):base;
+  const pages=Math.max(1,Math.ceil(filtered.length/limit));page=Math.min(page,pages-1);
+  visible=filtered.slice(page*limit,(page+1)*limit);
+  const stats=[['','Registros'],['running','Em execução'],['pending','Pendentes'],['draft','Para revisão'],['completed','Concluídas'],['failed','Falhas']].map(([k,label])=>'<button data-filter="'+k+'" aria-pressed="'+(k===status)+'"><small>'+label+'</small><b data-s="'+k+'">'+(k?base.filter(r=>r.status===k).length:base.length)+'</b></button>').join('');
+  if(get('stats').innerHTML!==stats)get('stats').innerHTML=stats;
+  get('count').textContent=filtered.length+(filtered.length===1?' registro · ':' registros · ')+(val('company')||'Todas as empresas');
+  get('page').textContent='Página '+(page+1)+' de '+pages;
+  get('prev').disabled=!page;get('next').disabled=page+1>=pages;
+  const html=visible.map((r,i)=>'<button class="ac-row" data-row="'+i+'"><span>'+esc(activityTime(r.at))+'<small>'+esc(r.type)+'</small></span><span><b>'+esc(r.agent)+'</b><small>'+esc(r.company)+'</small></span><span><b class="ac-title">'+esc(r.title)+'</b><small class="ac-preview">'+esc(String(r.detail||'').slice(0,190))+'</small></span><span class="ac-state" data-s="'+esc(r.status)+'">'+esc(activityLabels[r.status]||r.status)+'</span><span aria-hidden="true">›</span></button>').join('')||'<div class="ac-empty">'+(from&&to&&from>to?'A data inicial deve ser anterior ou igual à final.':'Nenhum registro encontrado com esses filtros.')+'</div>';
+  if(html!==last){get('rows').innerHTML=html;last=html}
+  if(active&&dialog.open){const row=rows.find(r=>r.id===active.id&&r.type===active.type&&r.company===active.company);if(row)details(row)}
+  get('sync').textContent='Atualização automática a cada 5 s · Última consulta '+activityTime(state.serverTime);
+ }
+ el.oninput=e=>{if(!e.target.matches('select,input'))return;if(e.target===get('company'))agents();page=0;render()};
+ el.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b===get('close')){dialog.close();return}
+  if(b.dataset.row!=null){active=visible[+b.dataset.row];details(active);dialog.showModal();dialog.scrollTop=0;return}
+  if(b===get('reset')){el.querySelectorAll('select,input').forEach(x=>x.value='');agents();page=0}
+  else if(b.dataset.filter!=null){get('state').value=b.dataset.filter;page=0}
+  else if(b===get('prev'))page=Math.max(0,page-1);else if(b===get('next'))page++;else return;
+  render()
+ };
+ el.refreshActivity=render;
 }
