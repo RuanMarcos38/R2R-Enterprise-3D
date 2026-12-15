@@ -33,7 +33,7 @@ if(process.argv[2]==='--issue-reset-code'){
  process.exit(0);
 }
 const departments=[
- ['CEO Digital','Presidência','Direção estratégica'],
+ ['Ruan Marcos','Presidência','Direção estratégica'],
  ['Gerente de Marketing','R2R Marketing Digital','Coordenação'],['Prospector','R2R Marketing Digital','Prospecção'],['Consultor Comercial','R2R Marketing Digital','Vendas'],['Gestor Meta Ads','R2R Marketing Digital','Meta Ads'],['Gestor Google Ads','R2R Marketing Digital','Google Ads'],['Designer','R2R Marketing Digital','Design'],['Produtor de Conteúdo','R2R Marketing Digital','Conteúdo'],['Especialista SEO','R2R Marketing Digital','SEO'],['Engenheiro de Software','R2R Marketing Digital','Desenvolvimento'],['Especialista em IA','R2R Marketing Digital','Automação'],
  ['Gerente de Cobrança','R&R Estratégia & Performance','Gestão'],['Analista de Carteiras','R&R Estratégia & Performance','Carteiras'],['Negociador','R&R Estratégia & Performance','Negociação'],['Especialista em Cobrança','R&R Estratégia & Performance','Recuperação'],['Analista Financeiro','R&R Estratégia & Performance','Financeiro'],['Prospector B2B','R&R Estratégia & Performance','Comercial'],['Prestação de Contas','R&R Estratégia & Performance','Relatórios'],
  ['Gerente de Bronzeamento','R&R Bronzeamento','Gestão'],['Recepcionista','R&R Bronzeamento','Atendimento'],['Agendamento','R&R Bronzeamento','Agenda'],['Consultor de Vendas','R&R Bronzeamento','Vendas'],['Marketing Bronzeamento','R&R Bronzeamento','Marketing'],['Pós-Venda','R&R Bronzeamento','Relacionamento']
@@ -189,11 +189,17 @@ app.post('/api/tasks',(req,res)=>{
  store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);res.status(201).json(task);
 });
 app.post('/api/messages',(req,res)=>{
- const {fromCompany,toCompany,text}=req.body;
- const choices=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento',TRADING_COMPANY];
- if(!choices.includes(fromCompany)||!choices.includes(toCompany)||fromCompany===toCompany||typeof text!=='string'||text.trim().length<4||text.length>500)return res.status(400).json({error:'Mensagem inválida'});
- const message={id:crypto.randomUUID(),fromCompany,toCompany,text:text.trim(),at:new Date().toISOString()};
- store.messages.unshift(message);log('message_created','Mensagem registrada de '+fromCompany+' para '+toCompany);res.status(201).json(message);
+ const {fromCompany,toCompany,text,fromAgentId,toAgentId}=req.body||{};
+ const choices=['R2R Marketing Digital','R&R Estratégia & Performance','R&R Bronzeamento',TRADING_COMPANY,'Presidência'];
+ if(!choices.includes(fromCompany)||!choices.includes(toCompany)||typeof text!=='string'||text.trim().length<4||text.length>500)return res.status(400).json({error:'Mensagem inválida'});
+ // Only colleagues inside their sector, or a sector and the Presidency,
+ // may communicate directly. Other departments need the CEO as intermediary.
+ if(fromCompany!==toCompany&&fromCompany!=='Presidência'&&toCompany!=='Presidência')return res.status(403).json({error:'Comunicação entre setores deve passar pela Presidência Digital.'});
+ const fromAgent=agents.find(a=>a.id===Number(fromAgentId));
+ const toAgent=agents.find(a=>a.id===Number(toAgentId));
+ if(!fromAgent||!toAgent||fromAgent.company!==fromCompany||toAgent.company!==toCompany||fromAgent.id===toAgent.id)return res.status(400).json({error:'Selecione funcionários diferentes e vinculados aos setores informados.'});
+ const message={id:crypto.randomUUID(),fromCompany,toCompany,fromAgentId:fromAgent.id,toAgentId:toAgent.id,text:text.trim(),at:new Date().toISOString()};
+ store.messages.unshift(message);log('message_created','Comunicação interna: '+fromAgent.name+' → '+toAgent.name);res.status(201).json(message);
 });
 installTradingRoutes(app,{store,save,log});
 app.post('/api/tasks/:id/dispatch',async(req,res)=>{
