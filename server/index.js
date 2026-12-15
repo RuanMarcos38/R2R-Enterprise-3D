@@ -113,12 +113,12 @@ function profileCommand(task){
  if(match)return match[1].toLowerCase()==='instagram'?'instagram_perfil':'facebook_pagina';
 }
 async function runProfile(task,res){
- task.status='running';task.executor='meta';log('task_running','Consulta Meta: '+task.title);
+ task.startedAt=new Date().toISOString();delete task.failedAt;task.status='running';task.executor='meta';log('task_running','Consulta Meta: '+task.title);
  try{
   const result=await profile(profileCommand(task));
-  task.result=JSON.stringify(result);task.status='completed';task.completedAt=new Date().toISOString();
+  task.result=JSON.stringify(result);task.completedAt=new Date().toISOString();task.status='completed';task.completedAt=new Date().toISOString();
  }catch{
-  task.status='failed';task.result=metaReady()?'Consulta Meta falhou. Verifique o acesso à página e ao Instagram.':'Configure R2R_META_PAGE_ID, R2R_META_PAGE_TOKEN e R2R_META_VERSION.';
+  task.failedAt=new Date().toISOString();task.status='failed';task.result=metaReady()?'Consulta Meta falhou. Verifique o acesso à página e ao Instagram.':'Configure R2R_META_PAGE_ID, R2R_META_PAGE_TOKEN e R2R_META_VERSION.';
  }
  log('task_'+task.status,'Consulta Meta: '+task.title);
  return task.status==='completed'?res.json(task):res.status(502).json({error:task.result,task});
@@ -162,6 +162,63 @@ app.all('/api/mcp',(req,res,next)=>{
  if(secret?.length>=32&&equal(req.get('authorization')||'','Bearer '+secret))return enterpriseMcp(req,res);
  next();
 });
+const tickets=new Map();
+app.post('/api/bridge/claim',(req,res)=>{
+ res.set('Cache-Control','no-store');
+ const ticket=req.body?.ticket,item=tickets.get(ticket);
+ if(!item||Date.now()>item.until)return res.sendStatus(403);
+ tickets.delete(ticket);item.claimed=true;
+ res.json({id:item.id,prompt:item.prompt});
+});
+async function throughN8n(task,instructions,input){
+ const ticket=crypto.randomBytes(32).toString('hex'),item={id:task.id,prompt:instructions+'\nSomente análise interna em português. Não execute ações externas.\n'+input,until:Date.now()+60000};
+ tickets.set(ticket,item);
+ try{
+ const r=await fetch('https://n8n-n8n.ke4n49.easypanel.host/webhook/r2r-enterprise-internal-v1',{method:'POST',redirect:'error',signal:AbortSignal.timeout(95000),headers:{'content-type':'application/json'},body:JSON.stringify({ticket})});
+ if(!r.ok)throw Error('n8n HTTP '+r.status+' · confira a execução no fluxo Analise autenticada v1');
+ const o=await r.json();
+ if(!item.claimed||o.taskId!==task.id||!/^\d+$/.test(o.executionId)||typeof o.evidence!=='string'||!o.evidence.trim())throw Error('n8n sem evidência correlacionada');
+ task.n8nExecutionId=String(o.executionId);
+ return {ok:true,json:async()=>({id:'n8n-'+o.executionId,model:'gpt-4.1-mini',content:[{type:'text',text:o.evidence}]})};
+ }finally{tickets.delete(ticket)}
+}
+const divisions={'marketing':departments[1][1],'cobranca':departments[11][1],'bronzeamento':departments[18][1]};
+const crmFile=path.join(folder,'.operations.json');
+const ops=fs.existsSync(crmFile)?JSON.parse(fs.readFileSync(crmFile,'utf8')):{};
+function saveOps(){fs.writeFileSync(crmFile+'.tmp',JSON.stringify(ops),{mode:0o600});fs.renameSync(crmFile+'.tmp',crmFile)}
+function space(k){return ops[k]??={cases:[],presence:{}}}
+app.use('/api/v1/crm/:division',(req,res,next)=>{
+ const k=req.params.division;
+ if(!Object.hasOwn(divisions,k))return res.sendStatus(404);
+ const crm=space(k),bearer=req.get('authorization')||'';
+ const internal=(sessions.get(bearer.replace(/^Bearer /,''))||0)>Date.now();
+ if(!internal&&(!crm.digest||!bearer.startsWith('Bearer ')||!equal(crypto.createHash('sha256').update(bearer.slice(7)).digest('hex'),crm.digest)))return res.sendStatus(401);
+ res.set('Cache-Control','no-store');
+ const data=req.body||{},now=new Date().toISOString(),team=agents.filter(a=>a.company===divisions[k]);
+ if(req.method==='GET'&&req.path==='/')return res.json({division:k,team,cases:crm.cases,presence:crm.presence});
+ if(req.method!=='POST')return res.sendStatus(405);
+ if(req.path==='/key'&&internal){
+  if(data.action==='revoke'){delete crm.digest;saveOps();return res.json({ok:true})}
+  if(data.action!=='create'||crm.digest)return res.sendStatus(409);
+  const token=crypto.randomBytes(32).toString('hex');crm.digest=crypto.createHash('sha256').update(token).digest('hex');saveOps();return res.json({token});
+ }
+ const agent=team.find(a=>a.id===data.agentId);
+ if(!agent)return res.status(400).json({error:'Agente inválido para esta operação.'});
+ if(req.path==='/presence'&&['online','offline'].includes(data.status)){
+  crm.presence[agent.id]={at:now,status:data.status};saveOps();return res.json(crm.presence[agent.id]);
+ }
+ if(req.path!=='/cases'||typeof data.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(data.id))return res.status(400).json({error:'Use um ID alfanumérico sem espaços.'});
+ let c=crm.cases.find(x=>x.id===data.id);
+ if(c&&c.agentId!==agent.id)return res.status(409).json({error:'Atendimento de outro agente.'});
+ if(c&&c.stage===data.stage)return res.json(c);
+ if(!c&&data.stage==='open'&&typeof data.customer==='string'&&data.customer.trim()&&data.customer.length<=100){
+  c={id:data.id,agentId:agent.id,customer:data.customer.trim(),stage:'open',startedAt:now};crm.cases.unshift(c);
+ }else if(c?.stage==='open'&&['won','lost','closed'].includes(data.stage)){
+  c.stage=data.stage;c.completedAt=now;
+ }else return res.status(409).json({error:'Confira cliente, ID e etapa.'});
+ saveOps();log('crm',agent.name+' · atendimento '+c.id+' · '+c.stage);return res.json(c);
+});
+function crmSummary(){return Object.entries(divisions).map(([key,company])=>{const c=space(key);return {key,company,configured:!!c.digest,cases:c.cases,presence:c.presence}})}
 app.use('/api',(req,res,next)=>{
  const token=(req.get('authorization')||'').replace(/^Bearer /,'');
  const expires=sessions.get(token);
@@ -227,13 +284,13 @@ const routinesAllowed=process.env.R2R_AUTO_ANALYSIS!=='false';
 const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
 const aiUsed=()=>store.aiBudget?.date===day()?store.aiBudget.count:0;
 for(const task of store.tasks){
- if(task.status==='running'&&['openai','anthropic','meta'].includes(task.executor)){
-  task.status='failed';
+ if(task.status==='running'&&['openai','anthropic','meta','n8n'].includes(task.executor)){
+  task.failedAt=new Date().toISOString();task.status='failed';
   task.result='A execução anterior foi interrompida. Você pode tentar novamente.';
  }
 }
 function aiBlock(){
- if(!aiKey)return [503,'IA sem credencial configurada para o provedor '+(aiProvider==='openai'?'OpenAI':aiProvider==='anthropic'?'Anthropic':'selecionado')+'.'];
+ if(!aiKey&&aiProvider!=='openai')return [503,'IA sem credencial configurada para o provedor '+(aiProvider==='openai'?'OpenAI':aiProvider==='anthropic'?'Anthropic':'selecionado')+'.'];
  if(aiUsed()>=aiLimit)return [429,'Limite diário de IA atingido no painel.'];
  return null;
 }
@@ -241,12 +298,12 @@ async function executeWithAI(task){
  const agent=agents.find(item=>item.id===task.agentId);
  const aiModel=aiProvider==='openai'?(process.env.OPENAI_MODEL?.trim()||process.env.AI_MODEL?.trim()||'gpt-4.1-mini'):agentModel(agent.id);
  store.aiBudget={date:day(),count:aiUsed()+1};
- task.status='running';task.executor=aiProvider;task.result=null;
+ task.startedAt=new Date().toISOString();delete task.failedAt;task.status='running';task.executor=aiProvider;task.result=null;
  log('task_running','Executando com IA: '+task.title);
  try{
   const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title});
   const instructions=agentPrompt(agent);
-  const response=aiProvider==='openai'
+  const response=!aiKey&&aiProvider==='openai'?await throughN8n(task,instructions,input):aiProvider==='openai'
    ?await openaiDraft({key:aiKey,model:aiModel,instructions,input})
    :await fetch('https://api.anthropic.com/v1/messages',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(95000),
@@ -262,7 +319,7 @@ async function executeWithAI(task){
   const result=await response.json();
   const text=result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n').trim();
   if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
-  task.status='completed';task.result=text.slice(0,12000);
+  task.completedAt=new Date().toISOString();task.status='completed';task.result=text.slice(0,12000);
   task.aiExecution={provider:aiProvider,model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
   if(task.cycle&&task.strategyId===(store.strategy?.id||null)){
    for(const a of agents.filter(x=>x.company===agent.company&&x!==agent)){
@@ -272,7 +329,7 @@ async function executeWithAI(task){
   log('task_completed','Texto de IA registrado para revisão: '+task.title);
   return 200;
  }catch(error){
-  task.status='failed';
+  task.failedAt=new Date().toISOString();task.status='failed';
   task.result=error.name==='TimeoutError'?'O provedor de IA excedeu o tempo de resposta.':error.message;
   log('task_failed','Falha na execução de IA: '+task.title);
   return [401,403,404,429].includes(error.providerStatus)?error.providerStatus:502;
@@ -363,7 +420,7 @@ function linkReports(store,agents,receipts,hash){
   task.evidenceMessageId=message.id;
   task.result=message.text;
   task.completedAt=message.at;
-  task.status='completed';
+  task.completedAt=new Date().toISOString();task.status='completed';
   linked.push(reference);
  }
  return linked;
@@ -517,7 +574,7 @@ app.post('/api/tasks/:id/ai',async(req,res)=>{
 });
 if(routinesAllowed)setImmediate(()=>runDaily().catch(()=>console.error('Falha no ciclo inicial')));
 if(routinesAllowed)setInterval(()=>{runDaily().catch(()=>console.error('Falha ao salvar rotina diária de IA'));},60000).unref();
-app.get('/api/state',(_req,res)=>res.json({...store,tasks:store.tasks.map(t=>({...t,queueReason:queueReason(t)})),agents,integrations:{n8n:!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey,whatsapp:false,crm:false,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
+app.get('/api/state',(_req,res)=>res.json({...store,operations:crmSummary(),tasks:store.tasks.map(t=>({...t,queueReason:queueReason(t)})),agents,integrations:{n8n:store.tasks.some(t=>t.n8nExecutionId)||!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN),meta:metaReady(),mcpToken:(process.env.R2R_MCP_TOKEN?.trim().length||0)>=32,ai:!!aiKey||store.tasks.some(t=>t.n8nExecutionId),whatsapp:false,crm:true,ads:false},aiRoutines:{allowed:routinesAllowed,enabled:!!store.aiRoutines?.enabled},serverTime:new Date().toISOString()}));
 app.post('/api/tasks',(req,res)=>{
  const {company,agentId,title,instructions}=req.body??{};
  const agent=agents.find(a=>a.id===Number(agentId));
@@ -557,10 +614,14 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  const address=process.env.N8N_WEBHOOK_URL;
  const headerName=process.env.N8N_WEBHOOK_HEADER?.toLowerCase()||'x-r2r-token';
  if(!['x-r2r-token','x-sdr-token'].includes(headerName))return res.status(503).json({error:'Cabeçalho de autenticação do webhook inválido'});
- if(!address)return res.status(503).json({error:'Webhook n8n ainda não configurado. Nenhuma ação externa foi executada.'});
+ if(!address){
+ if(noSpend(task)||missingSource(task))return res.status(409).json({error:missingSource(task)||'Ordem sem autorização de consumo.'});
+ const block=aiBlock();if(block)return res.status(block[0]).json({error:block[1]});
+ const status=await executeWithAI(task);return res.status(status).json(status===200?task:{error:task.result});
+ }
  let url;try{url=new URL(address)}catch{return res.status(503).json({error:'Webhook inválido'})}
  if(url.protocol!=='https:'&&url.hostname!=='localhost'&&url.hostname!=='127.0.0.1')return res.status(503).json({error:'Configure URL HTTPS para integração'});
- task.status='running';log('task_running','Encaminhando ao n8n: '+task.title);
+ task.startedAt=new Date().toISOString();delete task.failedAt;task.executor='n8n';task.status='running';log('task_running','Encaminhando ao n8n: '+task.title);
  try{
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),15000);
@@ -572,20 +633,20 @@ app.post('/api/tasks/:id/dispatch',async(req,res)=>{
  }finally{clearTimeout(timer)}
  if(!response.ok)throw Error('n8n respondeu HTTP '+response.status);
  if(outcome?.ok===true && outcome.status==='completed' && outcome.taskId===task.id && /^[a-zA-Z0-9_-]{1,64}$/.test(String(outcome.executionId??'')) && typeof outcome.evidence==='string' && outcome.evidence.trim().length>=10){
-  task.status='completed';
+  task.completedAt=new Date().toISOString();task.status='completed';
   task.result=('Execução n8n '+outcome.executionId+': '+outcome.evidence.trim()).slice(0,1200);
   log('task_completed','Conclusão registrada pelo n8n: '+task.title);
   return res.json(task);
  }
- task.status='submitted';task.result='Webhook aceito, mas execução externa ainda não comprovada';
+ task.submittedAt=new Date().toISOString();task.status='submitted';task.result='Webhook aceito, mas execução externa ainda não comprovada';
  log('task_submitted','n8n confirmou recebimento da tarefa: '+task.title);res.json(task);
- }catch(e){task.status='failed';task.result=String(e.message).slice(0,250);log('task_failed','Erro no envio da tarefa: '+task.title);res.status(502).json({error:'Falha no webhook: '+task.result});}
+ }catch(e){task.failedAt=new Date().toISOString();task.status='failed';task.result=String(e.message).slice(0,250);log('task_failed','Erro no envio da tarefa: '+task.title);res.status(502).json({error:'Falha no webhook: '+task.result});}
 });
 app.post('/api/tasks/:id/complete',(req,res)=>{
  const task=store.tasks.find(t=>t.id===req.params.id);
  if(!task)return res.status(404).json({error:'Tarefa inexistente'});
  if(task.status!=='submitted'||req.body.confirm!==true||typeof req.body.evidence!=='string'||req.body.evidence.trim().length<10)return res.status(400).json({error:'É necessário envio ao n8n e evidência de conclusão (10+ caracteres).'});
- task.status='completed';task.result=req.body.evidence.slice(0,1200);
+ task.completedAt=new Date().toISOString();task.status='completed';task.result=req.body.evidence.slice(0,1200);
  log('task_completed','Evidência registrada de conclusão: '+task.title);res.json(task);
 });
 app.use(express.static(path.join(base,'../dist')));
