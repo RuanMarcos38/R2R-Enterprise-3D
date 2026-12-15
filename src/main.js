@@ -612,7 +612,7 @@ function init3d(){
   if(!avatar)return;
   selected=agentId;
   renderSelection();
-  floorSelect.value=String(floors.indexOf(avatar.group.parent));
+  floorSelect.value=String(floors.indexOf(currentVisit?.visitor===avatar?currentVisit.originalParent:avatar.group.parent));
   activeView='inside';focusFloor();
  },sync(tasks,messages){
   currentTasks=tasks;
