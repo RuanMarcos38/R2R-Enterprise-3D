@@ -302,7 +302,7 @@ async function executeWithAI(task){
  log('task_running','Executando com IA: '+task.title);
  try{
   const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title});
-  const instructions=agentPrompt(agent);
+  const instructions=agentPrompt(agent)+(agent.company===TRADING_COMPANY?'\nSomente análise interna dos dados fornecidos. Não emita ordens nem alegue cotações em tempo real. Se faltarem dados, identifique-os.':'');
   const response=!aiKey&&aiProvider==='openai'?await throughN8n(task,instructions,input):aiProvider==='openai'
    ?await openaiDraft({key:aiKey,model:aiModel,instructions,input})
    :await fetch('https://api.anthropic.com/v1/messages',{
@@ -319,7 +319,7 @@ async function executeWithAI(task){
   const result=await response.json();
   const text=result.content?.filter(item=>item.type==='text').map(item=>item.text).join('\n').trim();
   if(!text||typeof result.id!=='string'||!result.id.trim())throw Error('O provedor retornou uma resposta sem texto ou identificador de execução.');
-  task.completedAt=new Date().toISOString();task.status='completed';task.result=text.slice(0,12000);
+  task.completedAt=new Date().toISOString();task.status='completed';task.result='Análise interna de '+agent.name+' · sem ação externa\n'+text.slice(0,12000);
   task.aiExecution={provider:aiProvider,model:result.model||aiModel,id:result.id||null,completedAt:new Date().toISOString()};
   if(task.cycle&&task.strategyId===(store.strategy?.id||null)){
    for(const a of agents.filter(x=>x.company===agent.company&&x!==agent)){
@@ -361,7 +361,7 @@ function queueReason(t){
  if(t.status!=='pending')return '';
  if(localQuery(t))return 'Consulta local na fila';
 
- if(t.company===TRADING_COMPANY)return 'Apenas análise manual nesta divisão.';
+ if(t.company===TRADING_COMPANY&&!t.requestedAnalysis)return 'Apenas análise manual nesta divisão.';
  if(missingSource(t))return 'Requisito: '+missingSource(t);
  if(noSpend(t))return 'A ordem não autoriza consumo de créditos. Requer análise interna.';
  if(!t.autoDraft)return 'Aguardando execução manual ou integração específica.';
@@ -374,7 +374,7 @@ function reportLocal(t,kind){
  const hasHook=!!(process.env.N8N_WEBHOOK_URL&&process.env.N8N_WEBHOOK_TOKEN);
  let report=kind==='agents'?agents.length+' agentes cadastrados. '+agents.map(a=>a.name).join(', '):
  'Fila antes desta consulta: '+(counts.pending||0)+' pendentes, '+(counts.running||0)+' em execução, '+(counts.failed||0)+' falhas, '+(counts.completed||0)+' concluídas.';
- if(kind==='diagnosis')report+=' IA: '+(aiBlock()?.[1]||'credencial presente, saldo não verificado.')+' n8n: '+(hasHook?'webhook e token presentes, execução não validada.':'webhook ou token ausente.')+' O registro da tarefa não executa serviços externos. Teste: delegar “Resumo das tarefas” e comparar com o painel. Para IA, validar saldo e testar uma instrução curta.';
+ if(kind==='diagnosis')report+=' IA: '+(aiBlock()?.[1]||(!aiKey?'via n8n, sem chave local. Verifique a execução do fluxo interno.':'credencial presente, saldo não verificado.'))+' n8n: '+(hasHook?'webhook e token presentes, execução não validada.':'webhook ou token ausente.')+' O registro da tarefa não executa serviços externos. Teste: delegar “Resumo das tarefas” e comparar com o painel. Para IA, validar saldo e testar uma instrução curta.';
  t.result=report;t.status='completed';t.executor='diagnostico_local';t.completedAt=now;
  const agent=agents.find(a=>a.id===t.agentId),ceo=agents.find(a=>a.company==='Presidência');
  if(agent&&ceo&&agent.id!==ceo.id&&/informe à presidência/i.test(t.instructions||t.title)){
@@ -392,7 +392,7 @@ async function drainQueue(){
    if(t.status!=='pending')continue;
    const kind=localQuery(t);
    if(kind){reportLocal(t,kind);continue;}
-   if(!t.autoDraft||t.company===TRADING_COMPANY||aiBlock()||store.queuePause||missingSource(t)||noSpend(t))continue;
+   if(!t.autoDraft||(t.company===TRADING_COMPANY&&!t.requestedAnalysis)||aiBlock()||store.queuePause||missingSource(t)||noSpend(t))continue;
    const code=await executeWithAI(t);
    if(code!==200){store.queuePause='Fila de IA pausada após falha. Verifique o provedor e tente novamente.';save();}
   }
@@ -589,6 +589,7 @@ app.post('/api/tasks',(req,res)=>{
   store.tasks.unshift(task);distribute(task,value);return res.status(201).json(task);
  }
  task.autoDraft=req.body.autoDraft===true;
+ if(task.autoDraft&&company===TRADING_COMPANY)task.requestedAnalysis=true;
  store.tasks.unshift(task);log('task_created',agent.name+' recebeu tarefa: '+task.title);if(profileCommand(task))return runProfile(task,res).catch(()=>res.sendStatus(500));if(localQuery(task))reportLocal(task,localQuery(task));else if(task.autoDraft)setImmediate(kickQueue);res.status(201).json({...task,queueReason:queueReason(task)});
 });
 app.post('/api/messages',(req,res)=>{
