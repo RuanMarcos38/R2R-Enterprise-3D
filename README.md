@@ -100,3 +100,17 @@ O modo *Lateral*, *Fundos* e *Superior* agora tenta carregar \`public/archviz/bu
 **Limitações técnicas:** a geração por uma única fotografia não garante fidelidade geométrica das fachadas não vistas e nem os interiores de todos os ambientes. O modelo gerado por IA requer revisão visual humana. Se falhar o download ou parse do GLB, o Escritório 3D preserva automaticamente o renderizador funcional anterior e sinaliza que o modelo não está disponível. A vista frontal/interior fotográfica continua sendo a representação visual de referência.
 
 Todos os serviços operacionais e os comandos de agentes seguem separados do modelo 3D.
+
+## CEO Ruan Marcos e movimentação operacional entre setores
+
+O agente executivo ID 1 passa a se chamar **Ruan Marcos**. O menu **Comunicação** exige agente remetente e destinatário e aplica estas regras **também no backend**:
+
+- Dois funcionários distintos de um mesmo setor podem interagir diretamente.
+- Funcionários de setores distintos não podem trocar mensagem direta. O setor de origem deve encaminhar à **Presidência**; o CEO pode responder ou encaminhar a outro setor por uma segunda comunicação.
+- Cada interação é registrada com IDs reais de agentes e uma mensagem auditável; não é disparo externo e não executa ação comercial.
+- A opção **Operação ao vivo** mostra o 3D interativo. Uma mensagem válida inicia deslocamento visual do funcionário de origem até o destinatário: aproximação do corredor, viagem pelo eixo central entre os pavimentos e retorno. A entrada no 5º piso representa visita à Presidência. Atividades reais continuam dependentes dos eventos registrados na API.
+- O modo **Frente** ou **Interior** fotográfico permanece estático, porque fotografias não se transformam em pessoas tridimensionais animadas. Para observar o movimento, use **Operação ao vivo**.
+- Prefers-reduced-motion é respeitado; nessas configurações a visita é registrada sem movimento decorativo.
+- Os demais agentes ainda não são autônomos e o sistema não afirma reunião concluída ou tarefa executada apenas porque um avatar se movimentou.
+
+Nenhuma migração de dados e nenhum acesso entre bancos de empresas foram introduzidos. O histórico anterior de mensagens permanece legível mesmo sem IDs de remetente/destinatário.
