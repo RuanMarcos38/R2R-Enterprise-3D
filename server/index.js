@@ -251,7 +251,7 @@ app.post('/api/whatsapp/:division/:action',async(req,res)=>{
  const {division:k,action}=req.params;
  if(!waKeys.includes(k)||!['create','check','pair','send'].includes(action))return res.sendStatus(404);
  const {admin,password,number,text,confirm}=req.body||{},name=waName(k);
- if(!['create','check'].includes(action)&&(!process.env.APP_PASSWORD||typeof password!=='string'||!equal(password,process.env.APP_PASSWORD)))return res.status(403).json({error:'Confirme a senha do painel.'});
+ if(action==='send'&&(!process.env.APP_PASSWORD||typeof password!=='string'||!equal(password,process.env.APP_PASSWORD)))return res.status(403).json({error:'Confirme a senha do painel.'});
  if(waLocks.has(k))return res.status(409).json({error:'Operação em andamento.'});
  waLocks.add(k);
  try{
