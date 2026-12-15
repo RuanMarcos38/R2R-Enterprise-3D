@@ -720,25 +720,46 @@ function installAssistant(){
   }catch(e){say(e.message)}finally{submit.disabled=false;await load()}
  };
  const wa=document.createElement('details');
- wa.innerHTML='<summary>WhatsApp por empresa</summary><p>Crie uma instância para cada número. A chave administrativa da Evolution é usada somente na criação. Para parear, confirme a senha do painel e leia o QR no celular da empresa.</p><form autocomplete="off" style="display:grid;gap:8px"><select aria-label="Empresa do WhatsApp"></select><input type="password" name="admin" placeholder="Chave Evolution para criação"><input type="password" name="password" placeholder="Senha do painel para parear ou enviar"><div><button type="button" data-act="create">Criar instância</button> <button type="button" data-act="pair">Parear</button> <button type="button" data-act="check">Verificar</button></div><output></output><img hidden width="240" alt="QR de pareamento"><input name="number" placeholder="Número com DDI e DDD"><textarea name="text" placeholder="Mensagem para revisão"></textarea><button type="button" data-act="send">Revisar envio</button></form>';
+ wa.innerHTML='<summary>WhatsApp por empresa</summary><p>Selecione a empresa e gere o QR Code quando estiver com o celular. No WhatsApp do número correspondente, abra Aparelhos conectados e toque em Conectar aparelho.</p><form autocomplete="off" style="display:grid;gap:8px"><select aria-label="Empresa do WhatsApp"></select><input type="password" name="admin" placeholder="Chave Evolution para criação"><input type="password" name="password" placeholder="Senha do painel para enviar"><div><button type="button" data-act="create">Criar instância</button> <button type="button" data-act="pair">Gerar QR Code</button> <button type="button" data-act="check">Verificar</button></div><output></output><img hidden width="240" alt="QR de pareamento"><input name="number" placeholder="Número com DDI e DDD"><textarea name="text" placeholder="Mensagem para revisão"></textarea><button type="button" data-act="send">Revisar envio</button></form>';
  setup.parentElement.after(wa);
  const company=wa.querySelector('select'),wf=wa.querySelector('form'),qr=wa.querySelector('img'),note=wa.querySelector('output');
  wf.onsubmit=e=>e.preventDefault();
- const clearQR=()=>{qr.hidden=true;qr.removeAttribute('src')};
- function syncWA(){const before=company.value;company.replaceChildren(...(state.integrations.channels||[]).map(c=>new Option(c.company+' · '+c.status,c.key)));if(before)company.value=before}
- company.onchange=()=>{clearQR();note.textContent='';for(const el of wf.querySelectorAll('input,textarea'))el.value=''};
+ let qrTimer,qrEpoch=0;
+ const clearQR=()=>{qrEpoch++;clearTimeout(qrTimer);qr.hidden=true;qr.removeAttribute('src')};
+ function syncWA(){const before=company.value;company.replaceChildren(...(state.integrations.channels||[]).map(c=>new Option(c.company+' · '+c.status,c.key)));if(before)company.value=before;showWA()}
+ function showWA(){
+ const c=state.integrations.channels?.find(v=>v.key===company.value),missing=c?.status==='Não criada',connected=c?.status==='Conectado';
+ wf.elements.admin.hidden=!missing;wf.querySelector('[data-act=create]').hidden=!missing;
+ wf.querySelector('[data-act=pair]').hidden=missing||connected;
+ for(const el of wf.querySelectorAll('[name=password],[name=number],[name=text],[data-act=send]'))el.hidden=!connected
+ }
+ function waitPair(k,epoch,until){
+  const active=()=>d.open&&wa.open&&epoch===qrEpoch&&company.value===k;
+  qrTimer=setTimeout(async()=>{
+   if(!active())return;
+   try{const r=await api('/whatsapp/'+k+'/check','POST',{});
+    if(!active())return;
+    if(r.status==='Conectado'){clearQR();note.textContent='WhatsApp conectado.';await load();syncWA();return}
+   }catch{}
+   if(!active())return;
+   if(Date.now()>=until){clearQR();note.textContent='Confirme a conexão em Verificar ou gere outro código.';return}
+   waitPair(k,epoch,until)
+  },5000)
+ }
+ wa.addEventListener('toggle',()=>{if(!wa.open)clearQR()});
+ company.onchange=()=>{clearQR();showWA();note.textContent='';for(const el of wf.querySelectorAll('input,textarea'))el.value=''};
  wf.onclick=async e=>{
   const action=e.target.dataset.act;if(!action)return;
   const k=company.value,c=state.integrations.channels.find(x=>x.key===k);
   const {admin,password,number,text}=Object.fromEntries(new FormData(wf));
   if(action==='send'&&!confirm('Enviar por '+c.company+' para '+number+'?\n'+text))return;
-  const body=action==='create'?{admin}:action==='send'?{password,number,text,confirm:true}:action==='pair'?{password}:{};
-  clearQR();note.textContent='Consultando…';wf.elements.admin.value='';wf.elements.password.value='';
+  const body=action==='create'?{admin}:action==='send'?{password,number,text,confirm:true}:{};
+  clearQR();const epoch=qrEpoch;note.textContent='Consultando…';wf.elements.admin.value='';wf.elements.password.value='';
   for(const el of wf.querySelectorAll('select,button'))el.disabled=true;
   try{const r=await api('/whatsapp/'+k+'/'+action,'POST',body);
    if(!d.open)return;
    note.textContent=r.receipt?'Aceita pela Evolution · '+r.receipt:r.status;
-   if(r.qr){qr.src=r.qr;qr.hidden=false}
+   if(r.qr&&epoch===qrEpoch&&wa.open){qr.src=r.qr;qr.hidden=false;note.textContent='Leia o QR Code com o celular de '+c.company;waitPair(k,epoch,Date.now()+40000)}
    if(r.receipt){wf.elements.text.value='';wf.elements.number.value=''}
   }catch(err){note.textContent=err.message}
   finally{for(const el of wf.querySelectorAll('select,button'))el.disabled=false;await load();syncWA()}
