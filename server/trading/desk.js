@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import {tradingCollector} from './collector.js';
 
 export const TRADING_COMPANY='Mesa de Trading B3 & Forex';
 export const TRADING_TEAM=[
@@ -116,7 +117,15 @@ export function installTradingRoutes(app,{store,save,log}){
   const d=ensureArrays(),groups=new Map();
   for(const q of d.quotes){const key=q.market+':'+q.symbol;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(q);}
   const metrics=[...groups.values()].map(items=>marketMetrics(items));
-  res.json({financial:await financialOverview(),team:TRADING_TEAM,sessions:tradingSessions(),metrics,paperEnabled:d.paperEnabled===true,paperOrders:d.paperOrders.slice(0,50),cashLimits:CASH_LIMIT,liveTrading:false,brokerConnected:false,quoteSource:'Manual não verificada',updatedAt:new Date().toISOString()});
+  const brokerFeeds = tradingCollector.overview();
+  res.json({
+    financial: await financialOverview(), team: TRADING_TEAM, sessions: tradingSessions(),
+    metrics, paperEnabled: d.paperEnabled === true, paperOrders: d.paperOrders.slice(0,50),
+    cashLimits: CASH_LIMIT, liveTrading: false, brokerFeeds,
+    brokerConnected: brokerFeeds.some(feed => feed.connected),
+    quoteSource: 'Observações manuais e dados identificados da corretora',
+    updatedAt: new Date().toISOString(),
+  });
  });
  router.post('/quotes',(req,res)=>{
   let quote;try{quote=makeQuote(req.body)}catch(error){return res.status(400).json({error:error.message});}
