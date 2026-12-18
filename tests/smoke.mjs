@@ -32,7 +32,8 @@ import {setTimeout as pause} from 'node:timers/promises';
 
 const folder=fs.mkdtempSync(path.join(os.tmpdir(),'r2r-3d-test-'));
 const port=Number(process.env.TEST_PORT||39127);
-const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),DATA_DIR:folder,APP_PASSWORD:'senha-teste-somente-ci',ANTHROPIC_API_KEY:'',OPENAI_API_KEY:'',AI_PROVIDER:'anthropic',R2R_AUTO_ANALYSIS:'false'},stdio:'pipe'});
+const collectorToken='collector-token-only-for-testing-12345';
+const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),DATA_DIR:folder,APP_PASSWORD:'senha-teste-somente-ci',ANTHROPIC_API_KEY:'',OPENAI_API_KEY:'',AI_PROVIDER:'anthropic',R2R_AUTO_ANALYSIS:'false',R2R_TRADING_MT5_B3_TOKEN:collectorToken},stdio:'pipe'});
 let stderr='';
 child.stderr.on('data',b=>stderr+=String(b));
 const url='http://127.0.0.1:'+port;
@@ -92,6 +93,17 @@ try{
  assert.equal(desk.data.team.filter(a=>a.team==='operations').length,6);
  assert.equal(desk.data.liveTrading,false);
  assert.equal(desk.data.brokerConnected,false);
+ const collectedAt=new Date().toISOString();
+ const marketAt=new Date(Date.now()-86400000).toISOString();
+ const brokerPayload={source:'mt5',market:'B3',collectedAt,quotes:[{symbol:'PETR4',marketAt,last:40.09}]};
+ assert.equal((await call('/trading/collector','POST',brokerPayload)).status,401);
+ assert.equal((await call('/trading/collector','POST',{...brokerPayload,source:'profit'},collectorToken)).status,401);
+ assert.equal((await call('/trading/collector','POST',brokerPayload,collectorToken)).status,202);
+ assert.equal((await call('/trading/collector','POST',brokerPayload,collectorToken)).status,409);
+ const connectedDesk=(await call('/trading/overview')).data;
+ assert.equal(connectedDesk.brokerConnected,true);
+ assert.deepEqual(connectedDesk.brokerFeeds[0].quotes,[{symbol:'PETR4',marketAt,last:40.09,fresh:false}]);
+ assert.equal((await call('/state','GET',undefined,collectorToken)).status,401);
  assert.equal(desk.data.paperEnabled,false);
  assert.equal((await call('/trading/orders','POST',{market:'B3'})).status,403);
  assert.equal((await call('/trading/paper/orders','POST',{market:'B3',agentId:27,side:'BUY',symbol:'PETR4',quantity:1})).status,403);
@@ -191,12 +203,14 @@ try{
  dispatchAuth=login.data.token;
  const {agents}= (await dispatchCall('/state')).data;
  assert.equal(new Set(agents.map(agent=>agent.id)).size,34);
+ const qaDelegations = new Set();
  for(const agent of agents.filter(a=>a.id<=24)){
   const title='QA delegação para '+agent.name;
   const wrongCompany=agents.find(other=>other.company!==agent.company).company;
   assert.equal((await dispatchCall('/tasks','POST',{title,company:wrongCompany,agentId:agent.id})).status,400);
   const task=await dispatchCall('/tasks','POST',{title,company:agent.company,agentId:agent.id});
   assert.equal(task.status,201,agent.name);
+  qaDelegations.add(task.data.id);
   const result=await dispatchCall('/tasks/'+task.data.id+'/dispatch','POST',{});
   assert.equal(result.status,200,agent.name);
   assert.equal(result.data.status,'completed',agent.name);
@@ -208,7 +222,8 @@ try{
  const invalid=await dispatchCall('/tasks','POST',{title:'QA retorno divergente',company:agents[0].company,agentId:agents[0].id});
  assert.equal((await dispatchCall('/tasks/'+invalid.data.id+'/dispatch','POST',{})).data.status,'submitted');
  const snapshot=JSON.parse(fs.readFileSync(path.join(dispatchFolder,'data.json'),'utf8'));
- assert.equal(snapshot.tasks.filter(task=>task.status==='completed').length,24);
+ assert.equal(qaDelegations.size,24);
+ assert.equal(snapshot.tasks.filter(task=>qaDelegations.has(task.id)&&task.status==='completed').length,24);
  assert.equal(received.length,25);
  console.log('PASS: 24 delegações, setor correto, retorno autenticado, conclusão persistida e rejeição de reenvio e resultado divergente.');
 }finally{
