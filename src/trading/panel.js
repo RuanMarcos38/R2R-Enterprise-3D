@@ -33,6 +33,9 @@ export function tradingPage(){
    <div class="eyebrow">MÉTRICAS CALCULADAS · OBSERVAÇÕES MANUAIS</div><h2>Indicadores do mercado</h2>
    <div id="tradingMetrics" class="trading-metrics"></div>
    <hr class="trading-rule">
+   <h2>Cotações da corretora</h2>
+   <div id="brokerFeeds" class="trading-metrics"></div>
+   <hr class="trading-rule">
    <div class="eyebrow">EQUIPES DE TRADING</div><h2>Analistas e operadores</h2>
    <div id="tradingTeam"></div>
    <hr class="trading-rule">
@@ -89,6 +92,24 @@ export function renderTrading(data,esc){
   const label=m.status==='manual-recente'?'Manual recente':'Desatualizada';
   return '<div class="market-metric"><div class="metric-head"><b>'+esc(m.market)+' · '+esc(m.symbol)+'</b><span>'+label+'</span></div><p>Bid: '+money(m.bid)+' · Ask: '+money(m.ask)+' · Spread: '+money(m.spreadBps)+' bps</p><p>SMA 5: '+(m.sma5===null?'Aguardando amostras':money(m.sma5))+' · SMA 20: '+(m.sma20===null?'Aguardando amostras':money(m.sma20))+'</p><p>Variação por amostra: '+(m.changePct===null?'—':money(m.changePct)+'%')+' · Volatilidade: '+(m.volatilityPct===null?'—':money(m.volatilityPct)+'%')+'</p><small>Fonte manual: '+esc(m.source)+' · '+new Date(m.lastAt).toLocaleString('pt-BR')+'</small></div>';
  }).join(''):'<p class="note">Nenhuma cotação recebida. O painel não inventa valores.</p>';
+ const brokerFeeds = document.getElementById('brokerFeeds');
+ if (brokerFeeds) {
+  brokerFeeds.innerHTML = (data.brokerFeeds || []).map(feed => {
+   const label = feed.source === 'profit' ? 'Profit' : 'MetaTrader 5';
+   const status = feed.connected ? 'Coletor conectado' : feed.configured ? 'Aguardando dados' : 'Sem configuração';
+   const rows = feed.quotes.map(item => {
+    const marketTime = new Date(item.marketAt).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'});
+    const amounts = [['Último', item.last], ['Compra', item.bid], ['Venda', item.ask]]
+      .filter(([, value]) => typeof value === 'number')
+      .map(([name, value]) => name + ' ' + money(value)).join(' · ');
+    return '<p><b>' + esc(item.symbol) + '</b> · ' + amounts + '<br><small>' +
+      esc(marketTime) + ' (Brasília) · ' + (item.fresh ? 'Recente' : 'Histórica') + '</small></p>';
+   }).join('');
+   return '<div class="market-metric"><div class="metric-head"><b>' + label + ' · ' +
+     esc(feed.market) + '</b><span>' + status + '</span></div>' +
+     (rows || '<p>Sem cotações recebidas</p>') + '</div>';
+  }).join('');
+ }
  const team=data.team||[];
  document.getElementById('tradingTeam').innerHTML=['B3','FOREX'].map(market=>'<div class="trading-team"><b>'+market+' · '+team.filter(x=>x.market===market).length+' especialistas</b>'+team.filter(x=>x.market===market).map(a=>'<div><span>'+esc(a.name)+'</span><small>'+(a.team==='analysis'?'Análise':'Operação simulada')+'</small></div>').join('')+'</div>').join('');
  document.getElementById('paperOrders').innerHTML=(data.paperOrders||[]).length?(data.paperOrders||[]).slice(0,12).map(o=>'<div class="paper-order"><b>'+esc(o.market)+' · '+esc(o.symbol)+'</b><span>'+esc(o.side)+' · '+money(o.quantity)+' × '+money(o.fillPrice)+'</span><small>SIMULADO · '+new Date(o.createdAt).toLocaleString('pt-BR')+'</small></div>').join(''):'<p class="note">Nenhuma operação simulada registrada.</p>';

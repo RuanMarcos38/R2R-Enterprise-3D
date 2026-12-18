@@ -128,3 +128,17 @@ A partir desta atualização, o Escritório abre **sempre com Three.js interativ
 - O sistema continua usando modelos geométricos animados de Three.js: **não são personagens fotográficos nem motion capture realista**. Modelos humanos GLB licenciados, rigging e animações de caminhada de alta fidelidade exigem trabalho adicional.
 
 As fotografias e a malha de referência anteriores permanecem como arquivos do repositório apenas para histórico, sem serem carregados nem exibidos pelo Escritório 3D.
+
+### Coletores Windows do Profit e MetaTrader 5
+
+A ponte recebe apenas cotações com o horário original do mercado. O painel mostra a última atualização de cada coletor e indica quando o preço é histórico. As análises da mesa recebem as cotações do mercado correspondente. O resultado financeiro por operador continua dependendo do adaptador financeiro e da atribuição de contas.
+
+Configure no ambiente do backend apenas os tokens das fontes habilitadas. Use um token aleatório e exclusivo de pelo menos 32 caracteres para cada combinação de terminal e mercado. No Windows, configure o mesmo token e `R2R_TRADING_ENDPOINT`, com a URL HTTPS da aplicação terminada em `/api/trading/collector`. Use a instalação Python do Windows com `MetaTrader5` para ler os terminais MT5.
+
+```powershell
+python scripts/trading_collector.py --source mt5 --market B3 --probe
+python scripts/trading_collector.py --source mt5 --market FOREX --terminal "C:\Program Files\MetaTrader 5\terminal64.exe" --probe
+python scripts/trading_collector.py --source profit --market B3 --probe
+```
+
+Aponte o teste Forex para o executável da corretora que fornece os pares. Passe os símbolos nativos com `--symbols` quando a corretora usa nomes específicos. Para o Profit, habilite a exportação DDE e confirme que o processo coletor consegue abrir a mesma sessão de dados `profitchart|cot`. Depois de verificar a leitura, execute cada coletor selecionado sem `--probe` na sessão do usuário conectada aos terminais. Confira em **Trading B3 / Forex → Cotações da corretora** se o recebimento avança e se o horário do preço corresponde ao pregão.

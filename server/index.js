@@ -2,6 +2,7 @@ import express from 'express';
 import {openaiDraft} from './ai/openai.js';
 import {agentModel,agentPrompt} from './agents/index.js';
 import {TRADING_COMPANY,TRADING_TEAM,installTradingRoutes} from './trading/desk.js';
+import {tradingCollector} from './trading/collector.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -240,6 +241,7 @@ app.use('/api/v1/crm/:division',(req,res,next)=>{
  saveOps();log('crm',agent.name+' · atendimento '+c.id+' · '+c.stage);return res.json(c);
 });
 function crmSummary(){return Object.entries(divisions).map(([key,company])=>{const c=space(key);return {key,company,configured:!!c.digest,cases:c.cases,presence:c.presence}})}
+app.post('/api/trading/collector', tradingCollector.ingest);
 app.use('/api',(req,res,next)=>{
  const token=(req.get('authorization')||'').replace(/^Bearer /,'');
  const expires=sessions.get(token);
@@ -380,7 +382,13 @@ async function executeWithAI(task){
   for(const c of crmSummary().filter(c=>agent.id===1||c.company===agent.company)){
    internal.atendimentos[c.company]={total:c.cases.length,abertos:c.cases.filter(x=>x.stage==='open').length};
   }
-  if(agent.company===TRADING_COMPANY)internal.simulador={mercado:agent.market,ordens:(store.trading?.paperOrders||[]).filter(x=>x.market===agent.market).length};
+  if (agent.company === TRADING_COMPANY) {
+    internal.simulador = {
+      mercado: agent.market,
+      ordens: (store.trading?.paperOrders || []).filter(order => order.market === agent.market).length,
+    };
+    internal.fontesCorretora = tradingCollector.overview().filter(source => source.market === agent.market);
+  }
   const input=JSON.stringify({empresa:agent.company,funcao:agent.role,tarefa:task.instructions??task.title,internal});
   const instructions=agentPrompt(agent)+(agent.company===TRADING_COMPANY?'\nSomente análise interna dos dados fornecidos. Não emita ordens nem alegue cotações em tempo real. Se faltarem dados, identifique-os.':'');
   const response=!aiKey&&aiProvider==='openai'?await throughN8n(task,instructions,input):aiProvider==='openai'
